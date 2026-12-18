@@ -4,7 +4,6 @@
 .smart-hub-heading{justify-content:flex-end}
 
 /* The project index and story sheets share the newspaper's type and rules. */
-.project-onboarding>header { display:flex; align-items:center; justify-content:space-between; gap:1rem; }
 .project-layout { display:grid; grid-template-columns:minmax(222px,25%) minmax(0,1fr); min-height:65vh; }
 .project-index { min-width:0; padding:20px 20px 20px 0; border-right:1px solid var(--border); }
 .project-index-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
@@ -51,7 +50,6 @@
 .project-empty { padding:38px 0; }.project-empty h2,.project-empty h3 {font:600 23px var(--ui-font);margin-bottom:12px;}
 .project-scope {max-width:min(220px,45vw);text-overflow:ellipsis;}.monitor-actions .project-scope {background:#18252b;color:#edf3f4;border-color:#50616a;font-size:12px;padding:5px 8px;}
 .project-badges { display:flex;flex-wrap:wrap;gap:4px; }.project-badges button {font-size:11px;color:var(--muted);border:1px solid var(--border);padding:1px 6px;border-radius:2px;}.project-badges button:hover {color:var(--accent);border-color:currentColor;}
-.project-onboarding {max-width:680px;margin:24px auto;padding:0 20px 32px;}.project-onboarding>header { border-bottom:1px solid var(--border);padding-bottom:12px; }
 #project-form fieldset {border:0;padding:0;margin:0;min-width:0;}#project-form [hidden] {display:none!important;}
 #project-form legend {font:600 20px/1.4 var(--ui-font);margin:6px 0 16px;padding:0;}
 #project-form .required-mark {color:var(--danger);margin-inline-start:3px}
