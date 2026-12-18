@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {parseHTML} from 'linkedom';
 import {presets} from '../briefing-presets.mjs';
 import {historyView,orderedTemplates,templateOptions,customDates,updateRange,rangeField,deltaTemplateField,updateTrackingFields} from '../public/briefing-ui.js';
-import {localize,setLanguage} from '../public/i18n.js';
+import {localize,initLanguage} from '../public/i18n.js';
 
 const templates=presets.map(t=>({...t,builtIn:true})).reverse();
 const ids=kind=>orderedTemplates(templates,kind).map(t=>t.id);
@@ -35,7 +35,7 @@ test('changing the full template always selects its recommended update, even aft
   assert.equal(fields.disabled,false);
   assert.equal(deltaTemplateId.value,ids('delta')[index]);
   assert.equal(match.hidden,false);
-  assert.equal(match.firstElementChild.textContent,['每日动态','事件进展','立场变化','核查更新','每日简讯'][index]);
+  assert.equal(match.firstElementChild.textContent,['Daily update','Event progress','Shifts in positions','Fact-check update','Daily digest'][index]);
   assert.equal(match.querySelector('b').textContent,'Recommend');
   assert.equal(deltaTemplateId.querySelector('option[label]').getAttribute('label'),match.firstElementChild.textContent+' · Recommend');
  }
@@ -68,27 +68,28 @@ test('switching to Perspectives while tracking is off replaces a saved Event pro
  updateTrackingFields(form,templates,true);
  assert.equal(deltaTemplateId.value,'positions');
  assert.equal(match.hidden,false);
- assert.equal(match.firstElementChild.textContent,'立场变化');
+ assert.equal(match.firstElementChild.textContent,'Shifts in positions');
 });
 
-test('a saved choice stays selected across language changes and a missing draft choice falls back to the recommendation',()=>{
+test('a saved choice stays selected when the form is refreshed and a missing draft choice falls back to the recommendation',()=>{
  const {form,match}=trackingForm(),{templateId,deltaTemplateId}=form.elements;
  form.dataset.pinnedDelta='true';
  templateId.value='timeline';
  deltaTemplateId.value='positions';
  globalThis.document=form.ownerDocument;globalThis.NodeFilter={SHOW_TEXT:4};
- for(const [language,label] of [['en','Event progress'],['zh','事件进展']]){
-  setLanguage(language);localize();
+ for(const language of ['en','zh-CN']){
+  document.documentElement.lang=language;initLanguage();localize();
+  assert.equal(document.documentElement.lang,'en');
   updateTrackingFields(form,templates,true);
   assert.equal(deltaTemplateId.value,'positions');
   assert.equal(match.hidden,true);
-  assert.equal(form.querySelector('option[label]').getAttribute('label'),label+' · Recommend');
+  assert.equal(form.querySelector('option[label]').getAttribute('label'),'Event progress · Recommend');
  }
  deltaTemplateId.value='';
  updateTrackingFields(form,templates,true);
  assert.equal(deltaTemplateId.value,'developments');
  assert.equal(match.hidden,false);
- assert.equal(match.firstElementChild.textContent,'事件进展');
+ assert.equal(match.firstElementChild.textContent,'Event progress');
 });
 
 test('date range controls constrain custom dates and disable them when selecting a rolling period',()=>{
@@ -119,18 +120,18 @@ test('a pending daily update hides only the pending date, never another date or 
  assert.equal(historyView(reports,{kind:'delta',date:'2026-12-31'}).report.id,'late');
 });
 
-test('bilingual templates preserve user text and the archived option when a live prompt changes',()=>{
+test('English presets preserve user text and the archived option when a live prompt changes',()=>{
  const custom={id:'mine',kind:'delta',name:'每日简讯'};
  const archived={templateId:'daily',templateName:'Old <name>'};
  const html=templateOptions([...templates,custom],'delta','daily',archived);
  const {document}=parseHTML('<html><body><select>'+html+'</select></body></html>');
  globalThis.document=document;globalThis.NodeFilter={SHOW_TEXT:4};
- setLanguage('en');localize();
+ localize();
  assert.equal(document.querySelector('[value=mine]').textContent,'每日简讯');
  assert.equal(document.querySelectorAll('[value=daily]').length,1);
  assert.equal(document.querySelector('[value=daily]').textContent,archived.templateName);
  assert.equal(document.querySelector('[value=digest]').textContent,'Daily digest');
  assert.equal(document.querySelector('[value=summary]'),null);
- setLanguage('zh');localize();
- assert.equal(document.querySelector('[value=digest]').textContent,'每日简讯');
+ document.documentElement.lang='zh-CN';initLanguage();localize();
+ assert.equal(document.querySelector('[value=digest]').textContent,'Daily digest');
 });

@@ -9,14 +9,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {parseHTML} from 'linkedom';
-import {getLanguage,localize,setLanguage,translateUI,messages} from '../public/i18n.js';
+import {initLanguage,localize,translateUI,sourceLabel,uiMessage,storyCount,projectLabel} from '../public/i18n.js';
 import {escapeHTML,markdown} from '../public/citations.js';
 const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
 function environment(html){const {document,window}=parseHTML('<html lang="zh-CN"><head></head><body>'+html+'</body></html>');globalThis.document=document;globalThis.NodeFilter={SHOW_TEXT:4};return {document,window};}
-test('UI language switches both directions without changing matching news text, custom values or output language',()=>{
+test('English controls preserve news text, editable values and stored output language',()=>{
  const {document}=environment(`<button>收藏</button><input value="收藏" placeholder="检索标题和新闻正文"><textarea>用户写下：收藏</textarea><div data-content><h1>收藏</h1><p>人工智能</p></div><select id="output"><option value="中文">中文</option><option value="English">English</option></select><div data-content>中文结论 <span data-ui>段落 p12 · 点击定位原文 ↗</span></div>`);
- setLanguage('en');localize();assert.equal(document.querySelector('button').textContent,'Saved');assert.equal(document.querySelector('input').value,'收藏');assert.equal(document.querySelector('textarea').value,'用户写下：收藏');assert.equal(document.querySelector('[data-content] h1').textContent,'收藏');assert.equal(document.querySelector('#output option').value,'中文');assert.equal(document.querySelector('#output option').textContent,'Chinese');assert.match(document.querySelector('[data-ui]').textContent,/Paragraph p12/);
- setLanguage('zh');localize();assert.equal(document.querySelector('button').textContent,'收藏');assert.equal(document.querySelector('#output option').textContent,'中文');assert.equal(document.querySelector('input').getAttribute('placeholder'),'检索标题和新闻正文');
+ initLanguage();assert.equal(document.documentElement.lang,'en');assert.equal(document.title,'Newstrack');
+ localize();assert.equal(document.querySelector('button').textContent,'Saved');assert.equal(document.querySelector('input').value,'收藏');assert.equal(document.querySelector('textarea').value,'用户写下：收藏');assert.equal(document.querySelector('[data-content] h1').textContent,'收藏');assert.equal(document.querySelector('#output option').value,'中文');assert.equal(document.querySelector('#output option').textContent,'Chinese');assert.match(document.querySelector('[data-ui]').textContent,/Paragraph p12/);
+ localize();
+ assert.equal(document.querySelector('button').textContent,'Saved');
+ assert.equal(document.querySelector('#output option').textContent,'Chinese');
+ assert.equal(document.querySelector('input').getAttribute('placeholder'),'Search titles and full text');
 });
 test('dynamic UI counters translate while arbitrary news paragraphs are never substring-translated',()=>{assert.equal(translateUI('已选择 13 篇新闻','en'),'13 stories selected');assert.equal(translateUI('每天 08:00 自动开始','en'),'Starts daily at 08:00');assert.equal(translateUI('这篇文章说，收藏值得保留的记忆。','en'),'这篇文章说，收藏值得保留的记忆。');});
 test('all editorial pages render with content islands, editable forms and working reader controls',async t=>{
@@ -24,11 +28,11 @@ test('all editorial pages render with content islands, editable forms and workin
  const fixture={preferences:{completed:true,timeZone:'Asia/Shanghai',summaryTime:'08:00',interests:['人工智能'],interestText:'用户的研究方向',activeTemplateId:'default'},documents:[{id:'doc1',title:'收藏',excerpt:'原始新闻正文，不是界面文字。',topic:'人工智能',sourceName:'来源名称',sourceId:'s1',collectedAt:'2026-11-06T01:00:00Z',publishedAt:'2026-11-06T01:00:00Z',saved:true,read:false}],sources:[{id:'s1',name:'来源名称',type:'file',enabled:true}],profiles:[{id:'m1',name:'模型名称',model:'fixture',baseURL:'http://localhost:1234/v1',isDefault:true}],templates:[{id:'default',name:'每日重点简报',prompt:'请保留这个原始 prompt',builtIn:true}],reports:[],jobs:[],scheduler:{},catalog:[]};
  let source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');source=source.replace(/^import .*;\n/gm,'');source=source.slice(0,source.indexOf('initLanguage();\ntry{'));
  source+='\nchatStorage={failed:new Set(),pending:new Set(),save(){},flush:async()=>true,load:async()=>[]};'; // No live API in the renderer fixture.
- const run=new AsyncFunction('document','window','localStorage','requestAnimationFrame','CSS','e','markdown','localize','languageControl','fixture','destroyEarth','location','history','projectUI','smartUI', 'smartBadges','smartInboxFilters','subscriptionHub','smartModalBody','smartHistoryBody','smartReaderPanel','getLanguage','translateUI','summarySource','briefUI','nextBriefingAt','briefingProjectIds','storageRow','earthPage','mountEarth','sessionStorage',source+`\ndb=fixture;reportTemplate='default';return {render,go,openHash,scheduleFields,refreshSummaryStates,openBriefing,reopenCreationForm,renderReader,renderChat,conversations,chatFilters,resetChat(){activeChat=null;},openFileImport,templateModal,setReader(value,paragraph=''){reader=value;highlight=paragraph;}};`);
+ const run=new AsyncFunction('document','window','localStorage','requestAnimationFrame','CSS','e','markdown','localize','initLanguage','fixture','destroyEarth','location','history','projectUI','smartUI', 'smartBadges','smartInboxFilters','subscriptionHub','smartModalBody','smartHistoryBody','smartReaderPanel','sourceLabel','storyCount','projectLabel','uiMessage','translateUI','summarySource','briefUI','nextBriefingAt','briefingProjectIds','storageRow','earthPage','mountEarth','sessionStorage',source+`\ndb=fixture;reportTemplate='default';return {render,go,openHash,scheduleFields,refreshSummaryStates,openBriefing,reopenCreationForm,renderReader,renderChat,conversations,chatFilters,resetChat(){activeChat=null;},openFileImport,templateModal,setReader(value,paragraph=''){reader=value;highlight=paragraph;}};`);
  const location={hash:'',pathname:'/'};
  const session=new Map();
  const sessionStorage={getItem:key=>session.get(key),setItem:(key,value)=>session.set(key,value),removeItem:key=>session.delete(key)};
- const {languageControl}=await import('../public/i18n.js');const memory=new Map();const storage={getItem(key){return memory.get(key)||null},setItem(key,value){memory.set(key,value)}};const methods=await run(document,{scrollTo(){},addEventListener(){}},storage,()=>{}, {escape:x=>x},escapeHTML,markdown,()=>{},languageControl,fixture,()=>{},location,{replaceState(_state,_unused,hash){location.hash=hash;}},projectUI,smartUI,smartUI.smartBadges,smartUI.smartInboxFilters,smartUI.subscriptionHub,smartUI.smartModalBody,smartUI.smartHistoryBody,smartUI.smartReaderPanel,getLanguage,translateUI,summarySource,briefUI,nextBriefingAt,briefingProjectIds,storageRow,earthPage,()=>{},sessionStorage);
+ initLanguage();const memory=new Map();const storage={getItem(key){return memory.get(key)||null},setItem(key,value){memory.set(key,value)}};const methods=await run(document,{scrollTo(){},addEventListener(){}},storage,()=>{}, {escape:x=>x},escapeHTML,markdown,localize,initLanguage,fixture,()=>{},location,{replaceState(_state,_unused,hash){location.hash=hash;}},projectUI,smartUI,smartUI.smartBadges,smartUI.smartInboxFilters,smartUI.subscriptionHub,smartUI.smartModalBody,smartUI.smartHistoryBody,smartUI.smartReaderPanel,sourceLabel,storyCount,projectLabel,uiMessage,translateUI,summarySource,briefUI,nextBriefingAt,briefingProjectIds,storageRow,earthPage,()=>{},sessionStorage);
  await t.test('first launch opens the map, honors bookmarks and creates projects only on request',async()=>{
   const original={...fixture};
   const modal=document.querySelector('#modal');
@@ -49,7 +53,7 @@ test('all editorial pages render with content islands, editable forms and workin
     assert.ok(document.querySelector(selector),view);
     assert.equal(document.querySelector('#project-form'),null);
    }
-   assert.equal(document.querySelector('.project-empty h2').textContent,'暂无项目');
+   assert.equal(document.querySelector('.project-empty h2').textContent,'No projects yet');
    modal.showModal=()=>modal.open=true;
    document.querySelector('.project-index [data-project-new]').click();
    assert.equal(modal.open,true);
@@ -73,12 +77,26 @@ test('all editorial pages render with content islands, editable forms and workin
     assert.equal(form.querySelectorAll('select[name=timeZone]').length,0);
     assert.equal(form.querySelector('input[type=hidden][name=timeZone]').value,deviceZone);
     assert.equal(form.querySelector('input[name=time]').value,task?'17:30':'08:00');
-    assert.doesNotMatch(form.textContent,/执行时区/);
+    assert.doesNotMatch(form.textContent,/执行时区|Execution time zone/);
    }
   }finally{fixture.preferences.timeZone=saved;}
  });
  // Test the renderer directly; no model requests, real data or browser automation.
- for(const page of ['report','inbox','favorites','sources','settings']){methods.go(page);assert.equal(document.querySelectorAll('.press-header').length,1,page);assert.equal(document.querySelectorAll('main h1').length,1,page);setLanguage('en');localize();assert.equal(document.querySelector('.press-nav-link').textContent,'News Map');setLanguage('zh');localize();assert.equal(document.querySelector('.press-nav-link').textContent,'新闻地图');}
+ for(const page of ['report','inbox','favorites','sources','settings']){
+  methods.go(page);
+  assert.equal(document.querySelectorAll('.press-header').length,1,page);
+  assert.equal(document.querySelectorAll('main h1').length,1,page);
+  assert.equal(document.querySelector('.press-nav-link').textContent,'News map');
+  localize();
+  assert.equal(document.querySelector('.press-nav-link').textContent,'News map');
+  assert.doesNotMatch(document.querySelector('.press-header').textContent,/\p{Script=Han}/u);
+  const chrome=document.querySelector('main').cloneNode(true);
+  for(const content of chrome.querySelectorAll('[data-content],textarea'))content.remove();
+  assert.doesNotMatch(chrome.textContent,/\p{Script=Han}/u,page);
+  for(const control of chrome.querySelectorAll('[placeholder]')){
+   assert.doesNotMatch(control.getAttribute('placeholder'),/\p{Script=Han}/u,page);
+  }
+ }
  await t.test('settings and old bookmarks open the model management tab',async()=>{
   for(const hash of ['#view=settings','#view=smart-settings','#view=models']){
    location.hash=hash;
@@ -88,17 +106,17 @@ test('all editorial pages render with content islands, editable forms and workin
    assert.ok(page.querySelector('.settings-tabs [data-go=settings][aria-current=page]'));
    assert.ok(page.querySelector('.settings-tabs [data-go=storage]'));
    assert.equal(page.querySelector('.local-library'),null);
-   assert.equal(page.querySelector('h1.sr-only').textContent,'设置');
+   assert.equal(page.querySelector('h1.sr-only').textContent,'Settings');
    assert.equal(page.querySelector('h1:not(.sr-only)'),null);
    assert.deepEqual([...page.querySelectorAll('.model-card [data-slot-status]')].map(el=>el.dataset.slotStatus),['LLM','JEV']);
    assert.ok(page.querySelector('[data-action=edit-llm]'));
    assert.ok(page.querySelector('[data-action=edit-jev]'));
    assert.equal(page.querySelectorAll('[data-settings-tab],[data-runtime-action],input[name=searchApiKey]').length,0);
-   assert.doesNotMatch(page.textContent,/SearXNG|Tavily|联网搜索|内置搜索/);
+   assert.doesNotMatch(page.textContent,/SearXNG|Tavily|Web search|Built-in search|联网搜索|内置搜索/);
   }
  });
  await t.test('data storage has its own bookmark with a folder and collapsed backup history',async()=>{
-  fixture.storage={directory:'/example/新闻 & 简报/收藏'};
+  fixture.storage={directory:'/Users/test/新闻 & 简报/收藏'};
   location.hash='#view=storage';
   await methods.openHash();
   const page=document.querySelector('.page-settings');
@@ -107,11 +125,10 @@ test('all editorial pages render with content islands, editable forms and workin
   assert.equal(page.querySelector('.library-path [data-content]').textContent,fixture.storage.directory);
   assert.ok(page.querySelector('[data-storage-action=choose]'));
   assert.ok(page.querySelector('#backup-history:not([open]) [data-storage-action=backup]'));
-  assert.match(page.textContent,/聊天记录和草稿/);
-  setLanguage('en');localize();
+  assert.match(page.textContent,/chats and drafts/);
+  localize();
   assert.match(page.textContent,/Backup history/);
   assert.equal(page.querySelector('.library-path [data-content]').textContent,fixture.storage.directory);
-  setLanguage('zh');localize();
   delete fixture.storage;
   methods.go('settings');
  });
@@ -132,15 +149,15 @@ test('all editorial pages render with content islands, editable forms and workin
   methods.openBriefing();
   assert.deepEqual(order(),['retry','deleted','pending','undated']);
   assert.deepEqual([...document.querySelectorAll('.brief-list-day h2 time')].map(el=>el.getAttribute('datetime')),['2027-01-01','2026-12-31']);
-  assert.equal(document.querySelector('.brief-list-day .brief-list-kind').textContent,'专题总结');
+  assert.equal(document.querySelector('.brief-list-day .brief-list-kind').textContent,'Topic summary');
   assert.equal(document.querySelector('.brief-list-day li time').textContent,'01:05');
-  assert.equal(document.querySelector('[data-briefing-open="deleted"] .brief-list-status').textContent,'关联项目已删除');
-  assert.equal(document.querySelector('[data-briefing-open="pending"] .brief-list-status').textContent,'生成失败');
+  assert.equal(document.querySelector('[data-briefing-open="deleted"] .brief-list-status').textContent,'Linked project deleted');
+  assert.equal(document.querySelector('[data-briefing-open="pending"] .brief-list-status').textContent,'Generation failed');
   assert.doesNotMatch(document.querySelector('main').textContent,/Do not show this excerpt/);
   sort();
   assert.deepEqual(order(),['pending','deleted','retry','undated']);
   sort();
-  setLanguage('en');methods.render();localize();
+  methods.render();localize();
   assert.equal(document.querySelector('.brief-task-list strong').textContent,'收藏');
   assert.equal(document.querySelector('.brief-list-title small').textContent,'开启持续追踪');
   assert.match(document.querySelector('[data-brief-month]').textContent,/Jan/);
@@ -148,7 +165,7 @@ test('all editorial pages render with content islands, editable forms and workin
   const more=document.querySelector('.brief-list-more');
   assert.equal(more.querySelector('[data-action="rename-briefing"]').dataset.task,'retry');
   assert.equal(more.querySelector('[data-delete-briefing]').dataset.deleteBriefing,'retry');
-  setLanguage('zh');
+
   document.querySelector('[data-briefing-open="pending"]').click();
   assert.equal(document.querySelector('.brief-rename span').textContent,'Pending');
   fixture.reports=[];fixture.briefingTasks=[];
@@ -162,28 +179,28 @@ test('all editorial pages render with content islands, editable forms and workin
  const reading=document.querySelector('.brief-reading');
  assert.ok(reading.querySelector('.brief-detail-controls .brief-task-head'));
  const back=reading.querySelector('.brief-title-row [data-action="all-briefings"]');
- assert.equal(back.getAttribute('aria-label'),'返回简报列表');
+ assert.equal(back.getAttribute('aria-label'),'Back to briefings');
  assert.equal(back.querySelector('img').getAttribute('src'),'/icons/caret-left.svg');
  assert.equal(back.nextElementSibling.tagName,'H1');
  assert.ok(reading.querySelector('.report-toolbar'));
  assert.ok(reading.querySelector('.job-panel'));
- assert.equal(status(),'已核对引用 5 / 6 段');
+ assert.equal(status(),'Citation checks completed · 5 / 6');
  job.citationRetry={section:6,total:6,attempt:1,max:2};
  methods.render();
- assert.equal(status(),'已核对引用 5 / 6 段 · 第 6 段自动重试（1/2）');
+ assert.equal(status(),'Citation checks completed · 5 / 6 · Retrying section 6 automatically (1/2)');
  job.citationRetry.attempt=2;
- setLanguage('en');methods.render();
+ methods.render();
  assert.equal(status(),'Citation checks completed · 5 / 6 · Retrying section 6 automatically (2/2)');
  delete job.citationRetry;job.verification.done=6;
- setLanguage('zh');methods.render();
- assert.equal(status(),'已核对引用 6 / 6 段');
+ methods.render();
+ assert.equal(status(),'Citation checks completed · 6 / 6');
  delete job.verification;
  job.progress='正在核对简报引用';job.citationRetry={attempt:1,max:2};
  methods.render();
- assert.equal(status(),'正在核对简报引用 · 自动重试（1/2）');
- setLanguage('en');methods.render();
  assert.equal(status(),'Checking briefing citations · Retrying automatically (1/2)');
- setLanguage('zh');
+ methods.render();
+ assert.equal(status(),'Checking briefing citations · Retrying automatically (1/2)');
+
  await t.test('a new briefing hides the previous edition until explicitly opened and follows the selected edition',()=>{
   const first={taskId:job.taskId,id:'first',text:'第一版正文',createdAt:'2026-12-17T13:00:00Z',documentIds:['doc1'],citations:[]};
   const second={...first,id:'second',text:'第二版正文',createdAt:'2026-12-17T15:00:00Z'};
@@ -214,8 +231,8 @@ test('all editorial pages render with content islands, editable forms and workin
   Object.assign(second,{text:first.text,reusedEditionId:first.id});
   methods.openBriefing(task.id,second.id);
   assert.equal(body(),undefined);
-  assert.match(document.querySelector('.brief-reading .notice').textContent,/未单独撰写正文/);
-  assert.match(document.querySelector('#brief-version-trigger').textContent,/第 2 版 · 复用 #1/);
+  assert.match(document.querySelector('.brief-reading .notice').textContent,/No separate text was written for this edition/);
+  assert.match(document.querySelector('#brief-version-trigger').textContent,/Edition 2 · Reused #1/);
   document.querySelector('.notice [data-briefing-open="task"][data-edition="first"]').click();
   assert.equal(body(),'第一版正文');
   fixture.reports=[];
@@ -224,18 +241,17 @@ test('all editorial pages render with content islands, editable forms and workin
   const task=fixture.briefingTasks[0];
   methods.openBriefing(task.id);
   const kind=()=>document.querySelector('.brief-title-row .brief-kind');
-  assert.equal(kind().textContent,'一次性任务');
+  assert.equal(kind().textContent,'One-time');
   task.trackingStatus='active';
   methods.render();
   assert.equal(kind(),null);
   assert.ok(document.querySelector('[data-tracking-command="pause"]'));
   task.trackingStatus='paused';
   methods.render();
-  assert.equal(kind().textContent,'追踪已暂停');
+  assert.equal(kind().textContent,'Tracking paused');
   delete task.trackingStatus;
  });
  await t.test('the compact toolbar follows the selected edition, retaining details only on same-edition refresh',()=>{
-  setLanguage('zh');localize();
   const task=fixture.briefingTasks[0];
   const first={taskId:task.id,id:'first',editionNumber:1,templateName:'专题总结',text:'旧版',citations:[],
    createdAt:'2026-12-17T14:00:00Z',storyCoverage:{total:10,ready:7,failed:2,pending:1}};
@@ -244,20 +260,20 @@ test('all editorial pages render with content islands, editable forms and workin
   fixture.reports=[third,first];
   methods.openBriefing(task.id,third.id);
   const find=selector=>document.querySelector(selector);
-  assert.equal(find('#brief-version-trigger [data-content]').textContent,'第 3 版 · 多方对照');
-  assert.match(find('.report-toolbar>time').textContent,/23:47 生成/);
+  assert.equal(find('#brief-version-trigger [data-content]').textContent,'Edition 3 · Perspectives');
+  assert.match(find('.report-toolbar>time').textContent,/Generated .*11:47 PM/);
   assert.equal(find('.edition-banner').firstElementChild,find('.report-title'));
   assert.equal(find('.report-title').textContent,task.name);
   assert.equal(find('.edition-banner .report-masthead'),null);
   assert.equal(find('.report-meta time'),null);
-  assert.equal(find('.brief-availability').textContent,'12 篇全部可用');
+  assert.equal(find('.brief-availability').textContent,'All 12 available');
   assert.equal(find('.brief-availability').dataset.tone,'ready');
-  assert.equal(find('#brief-edition [data-delete-edition]').getAttribute('aria-label'),'删除第 3 版');
+  assert.equal(find('#brief-edition [data-delete-edition]').getAttribute('aria-label'),'Delete edition 3');
   assert.equal(find('.brief-generation-details').hidden,true);
   find('#brief-details-trigger').click();
   assert.equal(find('.brief-generation-details').hidden,false);
-  assert.match(find('.brief-times').textContent,/开始时间.*23:46.*完成时间.*23:47.*本次耗时.*1分8秒/);
-  assert.doesNotMatch(find('.brief-generation-details').textContent,/待补全|获取失败/);
+  assert.match(find('.brief-times').textContent,/Start time.*11:46 PM.*Completed at.*11:47 PM.*Run duration.*1m 8s/);
+  assert.doesNotMatch(find('.brief-generation-details').textContent,/Pending|Failed/);
   find('#brief-edition').setAttribute('open','');
   methods.render();
   assert.equal(find('#brief-edition').open,true);
@@ -267,14 +283,13 @@ test('all editorial pages render with content islands, editable forms and workin
   assert.equal(find('#brief-edition [aria-current]').dataset.edition,'first');
   assert.equal(find('.brief-generation-details').hidden,true);
   assert.equal(find('.brief-availability').dataset.tone,'failed');
-  assert.equal(find('.brief-availability').textContent,'7/10 篇可用 · 2 篇获取失败');
+  assert.equal(find('.brief-availability').textContent,'7/10 available · 2 failed');
   find('#brief-details-trigger').click();
-  assert.match(find('.brief-coverage').textContent,/待补全 1.*获取失败 2/);
-  assert.doesNotMatch(find('.brief-times').textContent,/23:46|1分8秒/);
-  setLanguage('en');methods.render();localize();
+  assert.match(find('.brief-coverage').textContent,/Pending 1.*Failed 2/);
+  assert.doesNotMatch(find('.brief-times').textContent,/11:46 PM|1m 8s/);
+  methods.render();localize();
   assert.equal(find('[data-delete-edition="first"]').getAttribute('aria-label'),'Delete edition 1');
   assert.match(find('#brief-details-trigger').textContent,/7\/10 available · 2 failed.*Generation details/);
-  setLanguage('zh');localize();
   fixture.reports=[];
  });
  await t.test('edition deletion confirms the displayed ID and number independently of task deletion and polling',()=>{
@@ -294,7 +309,7 @@ test('all editorial pages render with content islands, editable forms and workin
    assert.equal(choice.lastElementChild.tagName,'TIME');
   }
   buttons[1].click();
-  assert.match(panel.textContent,/#1 · .*13:00/);
+  assert.match(panel.textContent,/#1 · .*1:00 PM/);
   assert.equal(panel.querySelector('[data-confirm-edition-delete]').dataset.confirmEditionDelete,'one');
   assert.equal(document.querySelector('#brief-edition [aria-current]').dataset.edition,'three');
   panel.querySelector('footer [data-action="close-modal"]').click();
@@ -306,9 +321,8 @@ test('all editorial pages render with content islands, editable forms and workin
   const confirm=panel.querySelector('[data-confirm-edition-delete]');
   assert.equal(confirm.dataset.confirmEditionDelete,'three');
   assert.equal(confirm.dataset.task,task.id);
-  setLanguage('en');localize();
+  localize();
   assert.equal(confirm.textContent,'Delete this edition');
-  setLanguage('zh');localize();
   panel.querySelector('footer [data-action="close-modal"]').click();
   assert.equal(panel.open,false);
   assert.equal(fixture.reports.length,3);
@@ -373,18 +387,18 @@ test('all editorial pages render with content islands, editable forms and workin
   assert.ok(find('[data-tracking-command=end]'));
   find('#brief-delta').click();
   assert.equal(find('#brief-day').value,empty.date);
-  assert.equal(find('.brief-day-empty h2').textContent,'今日未采集到相关新闻');
+  assert.equal(find('.brief-day-empty h2').textContent,'No relevant stories were collected that day');
   assert.equal(find('[data-query-scope=report]'),null);
   empty.emptyReason='no_match';methods.render();
-  assert.match(find('.brief-day-empty h2').textContent,/关注方向/);
+  assert.match(find('.brief-day-empty h2').textContent,/focus/i);
   methods.openBriefing(task.id,'','delta',day.date);
   assert.equal(body(),revised.text);
   assert.equal(find('#brief-full').getAttribute('aria-pressed'),'false');
   assert.equal(find('#brief-day').value,day.date);
-  assert.match(find('#brief-day').textContent,/2026-12-18 · 3 篇/);
+  assert.match(find('#brief-day').textContent,/2026-12-18 · 3 stories/);
   assert.equal(find('#brief-choice-none'),null);
   assert.equal(find('#brief-choice-base'),null);
-  assert.match(find('#brief-version-trigger').textContent,/第 2 版/);
+  assert.match(find('#brief-version-trigger').textContent,/Edition 2/);
   find('#brief-choice-day').click();
   assert.equal(body(),day.text);
   assert.equal(find('[data-query-scope=report]').dataset.queryKey,day.id);
@@ -422,7 +436,7 @@ test('all editorial pages render with content islands, editable forms and workin
   assert.equal(find('.report-content'),null);
   task.status='failed';task.error='Citation failed';methods.render();
   assert.equal(find('#brief-day').value,date);
-  assert.match(find('.briefing-error').textContent,/增量总结 2026-12-18/);
+  assert.match(find('.briefing-error').textContent,/Updates 2026-12-18/);
   assert.equal(find('.report-content').textContent,day.text);
   methods.openBriefing(task.id,'none');
   assert.equal(find('#brief-day').value,later);
@@ -477,7 +491,9 @@ test('all editorial pages render with content islands, editable forms and workin
   fixture.templates=prior;
  });
  fixture.jobs=[];fixture.briefingTasks=[];
- methods.go('inbox');assert.equal(document.querySelector('#inbox-topic'),null);setLanguage('en');localize();assert.equal(document.querySelector('.story-title').textContent,'收藏');
+ methods.go('inbox');assert.equal(document.querySelector('#inbox-topic'),null);localize();assert.equal(document.querySelector('.story-title').textContent,'收藏');
+ assert.equal(document.querySelector('.news-meta [data-content]').textContent,'Source');
+ assert.equal(fixture.documents[0].sourceName,'来源名称');
  await t.test('inbox labels both timestamps and never substitutes collection time or the first paragraph',()=>{
   const original=fixture.documents[0];
   assert.equal(document.querySelector('.news-excerpt'),null);
@@ -486,9 +502,9 @@ test('all editorial pages render with content islands, editable forms and workin
   assert.match(times()[0].textContent,/Published/);
   assert.match(times()[1].textContent,/Collected/);
   fixture.documents[0]={...original,publishedAt:'',collectedAt:'2026-11-06T04:13:00Z'};
-  setLanguage('zh');methods.render();
-  assert.equal(times()[0].textContent,'发布时间 未提供');
-  assert.match(times()[1].textContent,/采集时间 .*12:13/);
+  methods.render();
+  assert.equal(times()[0].textContent,'Published Not provided');
+  assert.match(times()[1].textContent,/Collected .*12:13/);
   assert.equal(times()[1].querySelector('time').getAttribute('datetime'),'2026-11-06T04:13:00Z');
   fixture.documents[0]=original;
  });
@@ -502,11 +518,11 @@ test('all editorial pages render with content islands, editable forms and workin
   ];
   const days=()=>[...document.querySelectorAll('#inbox-results .day-divider')].map(el=>el.textContent.trim());
   methods.go('inbox');
-  assert.deepEqual(days(),['今天 · 2026-12-17 2 篇','2026-12-16 1 篇']);
-  setLanguage('en');localize();
+  assert.deepEqual(days(),['Today · 2026-12-17 2 stories','2026-12-16 1 story']);
+  localize();
   assert.deepEqual([...document.querySelectorAll('.day-count')].map(el=>el.textContent),['2 stories','1 story']);
-  setLanguage('zh');methods.go('inbox','unread');
-  assert.deepEqual(days(),['今天 · 2026-12-17 1 篇']);
+  methods.go('inbox','unread');
+  assert.deepEqual(days(),['Today · 2026-12-17 1 story']);
   fixture.documents=original;methods.go('inbox');
  });
  await t.test('the inbox navigation counts unread stories and more filters excludes project scope',()=>{
@@ -518,18 +534,17 @@ test('all editorial pages render with content islands, editable forms and workin
    fixture.documents=['a','b'].map(id=>({...original[0],id,read:id==='b',
     smartMatches:{[id]:{subscriptionId:id,subscriptionName:id,labels:['G20']}}}));
    methods.go('inbox');
-   assert.equal(count(),'2 篇新闻');
+   assert.equal(count(),'2 stories');
    assert.equal(unread().textContent,'1');
-   assert.equal(unread().title,'未读');
-   setLanguage('en');localize();
    assert.equal(unread().title,'Unread');
-   setLanguage('zh');localize();
+   localize();
+   assert.equal(unread().title,'Unread');
    methods.go('inbox','all','b');
-   assert.equal(count(),'1 篇新闻');
+   assert.equal(count(),'1 story');
    assert.equal(unread().textContent,'1');
    assert.equal(badge(),undefined);
    methods.go('inbox','all',['a','b']);
-   assert.equal(count(),'2 篇新闻');
+   assert.equal(count(),'2 stories');
    assert.equal(badge(),undefined);
    const from=document.querySelector('#inbox-from');
    from.value='2026-11-01';
@@ -544,9 +559,9 @@ test('all editorial pages render with content islands, editable forms and workin
    fixture.documents[0].read=true;
    methods.render();
    assert.equal(unread().textContent,'0');
-   assert.equal(count(),'2 篇新闻');
+   assert.equal(count(),'2 stories');
   }finally{
-   setLanguage('zh');fixture.documents=original;methods.go('inbox');
+   fixture.documents=original;methods.go('inbox');
   }
  });
  await t.test('inbox filters retain dates, publisher and project labels without a collection method',()=>{
@@ -561,7 +576,7 @@ test('all editorial pages render with content islands, editable forms and workin
   assert.equal(options.querySelector('#inbox-source-kind'),null);
  });
  await t.test('inbox patches the summary next to the full text state without replacing the story',()=>{
-  setLanguage('zh');methods.render();
+  methods.render();
   const row=document.querySelector('.news-row');
   const progress=document.querySelector('#inbox-progress');
   assert.equal(progress.getAttribute('aria-expanded'),'false');
@@ -570,8 +585,8 @@ test('all editorial pages render with content islands, editable forms and workin
   assert.equal(document.querySelector('[data-action=delete-selected]'),null);
   assert.ok(document.querySelector('#inbox-select-all'));
   const label=row.querySelector('[data-summary-for="doc1"]');
-  assert.equal(label.previousElementSibling.textContent,'已下载正文');
-  for(const [summaryState,text] of [['queued','摘要待生成'],['running','生成摘要中'],['failed','摘要生成失败'],['ready','已生成摘要']]){
+  assert.equal(label.previousElementSibling.textContent,'Full text available');
+  for(const [summaryState,text] of [['queued','Summary queued'],['running','Generating summary'],['failed','Summary failed'],['ready','Summary ready']]){
    const previous=fixture.documents;
    fixture.documents=[{...previous[0],summaryState,summaryPreview:summaryState==='ready'?'收藏 <em>内容</em>':undefined}];
    methods.refreshSummaryStates(previous);
@@ -580,14 +595,14 @@ test('all editorial pages render with content islands, editable forms and workin
    assert.equal(row.querySelector('.news-excerpt')?.textContent,fixture.documents[0].summaryPreview);
    assert.equal(row.querySelector('.news-excerpt em'),null);
    assert.equal(document.querySelector('#inbox-progress'),progress);
-   if(summaryState==='running')assert.equal(progress.textContent.trim(),'生成摘要中 1/1');
+   if(summaryState==='running')assert.equal(progress.textContent.trim(),'Summarizing 1/1');
    if(summaryState==='failed')assert.equal(progress.dataset.tone,'failed');
-   if(summaryState==='ready')assert.match(document.querySelector('#inbox-coverage').textContent,/已生成摘要 1 \/ 1 篇/);
+   if(summaryState==='ready')assert.match(document.querySelector('#inbox-coverage').textContent,/Summaries ready 1 \/ 1 story/);
   }
-  setLanguage('en');localize();
+  localize();
   assert.equal(label.textContent,'Summary ready');
   assert.equal(row.querySelector('.news-excerpt').textContent,'收藏 <em>内容</em>');
-  assert.match(document.querySelector('#inbox-coverage').textContent,/Summary ready 1 \/ 1 story/);
+  assert.match(document.querySelector('#inbox-coverage').textContent,/Summaries ready 1 \/ 1 story/);
   assert.doesNotMatch(document.querySelector('#inbox-coverage').textContent,/篇/);
   for(const summaryPreview of ['Revised summary',undefined]){
    const previous=fixture.documents;
@@ -615,9 +630,10 @@ test('all editorial pages render with content islands, editable forms and workin
   reader.scrollTop=240;methods.renderReader();assert.equal(reader.scrollTop,240);
  });
  methods.renderChat();assert.equal(document.querySelector('#chat-query').value,'');assert.equal(document.querySelectorAll('[data-chat-fill]').length,3);
- await t.test('only the main navigation offers the interface language switch',()=>{
-  assert.deepEqual([...document.querySelectorAll('.press-tools [data-ui-language]')].map(b=>b.dataset.uiLanguage),['zh','en']);
-  assert.equal(document.querySelectorAll('.language-control').length,1);
+ await t.test('the interface stays in English without a language switch in navigation or dialogs',()=>{
+  assert.equal(document.documentElement.lang,'en');
+  assert.equal(document.querySelector('[data-ui-language]'),null);
+  assert.equal(document.querySelectorAll('.language-control').length,0);
   for(const id of ['modal','reader','chat']){
    const panel=document.getElementById(id);
    assert.ok(panel.querySelector('.dialog-header [data-action="close-'+id+'"]'));
@@ -682,7 +698,7 @@ test('all editorial pages render with content islands, editable forms and workin
   const first=prompts();
   assert.equal(first.length,3);
   assert.equal(new Set(first).size,3);
-  assert.ok(first.every(q=>q!=='查找：AI'&&translateUI(q,'en')!==q));
+  assert.ok(first.every(q=>q.trim()&&!/\p{Script=Han}/u.test(q)&&q!=='Search: AI'));
   methods.renderChat();
   assert.deepEqual(prompts(),first);
   panel.querySelector('[data-chat-fill]').click();
@@ -693,13 +709,15 @@ test('all editorial pages render with content islands, editable forms and workin
   assert.equal(new Set(prompts()).size,3);
   panel.close();
  });
- setLanguage('zh');
+
 });
-test('citation chrome translates while report conclusions, publisher names and source excerpts retain their language',()=>{
+test('citation controls and publisher labels use English while conclusions and excerpts retain their language',()=>{
  const citation={number:1,docId:'doc1',paragraphId:'p12',sourceName:'来源',title:'收藏',text:'这是新闻原始选段。'};
  const {document}=environment('<div class="prose" data-content>'+markdown('收藏[1]',[citation])+'</div>');
- setLanguage('en');localize();assert.equal(document.querySelector('.evidence-mark>span').textContent,'收藏');assert.equal(document.querySelector('.quote-text').textContent,'这是新闻原始选段。');assert.equal(document.querySelector('.evidence-popover strong').textContent,'收藏');assert.equal(document.querySelector('.evidence-popover [data-content]').textContent,'来源');assert.match(document.querySelector('.evidence-popover').textContent,/Citation 1/);assert.match(document.querySelector('.evidence-popover').textContent,/Paragraph p12 · Open source passage/);
- setLanguage('zh');localize();assert.match(document.querySelector('.evidence-popover').textContent,/段落 p12 · 点击定位原文/);
+ localize();assert.equal(document.querySelector('.evidence-mark>span').textContent,'收藏');assert.equal(document.querySelector('.quote-text').textContent,'这是新闻原始选段。');assert.equal(document.querySelector('.evidence-popover strong').textContent,'收藏');assert.equal(document.querySelector('.evidence-popover [data-content]').textContent,'Source');assert.match(document.querySelector('.evidence-popover').textContent,/Citation 1/);assert.match(document.querySelector('.evidence-popover').textContent,/Paragraph p12 · Open source passage/);
+ localize();
+ assert.match(document.querySelector('.evidence-popover').textContent,/Paragraph p12 · Open source passage/);
+ assert.equal(citation.sourceName,'来源');
 });
 
 test('chat timelines separate date headings, list items and numbered source links',()=>{
