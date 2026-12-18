@@ -1,0 +1,33 @@
+{
+  "name": "personal-news-desk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs",
+    "build:globe": "esbuild src/paper-globe.js --bundle --supported:template-literal=false --format=esm --minify --outfile=public/paper-globe.js",
+    "build:map": "esbuild src/world-map.js --bundle --format=esm --minify --outfile=public/world-map.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "^5.3.0",
+    "@mozilla/readability": "^0.6.0",
+    "@phosphor-icons/core": "^2.1.1",
+    "d3-geo": "^3.1.2",
+    "eld": "^2.1.1",
+    "entities": "^8.1.0",
+    "linkedom": "^0.18.15",
+    "lucide": "^0.468.0",
+    "pdfjs-dist": "^5.4.394",
+    "rss-parser": "^3.13.0",
+    "three": "^0.187.0",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
