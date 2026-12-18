@@ -79,6 +79,7 @@ test('GitHub public issue comments are archived with comment URLs and position c
 test('Jev status follows the saved System One connection and caches its probe',async t=>{
  const f=await fixture(t);
  const pending=f.smart.refreshJev();
+ await Promise.resolve();
  assert.equal(f.smart.jevStatus().state,'busy');
  await f.smart.refreshJev();
  assert.equal((await pending).state,'connected');
@@ -868,4 +869,56 @@ test('fast summit review rejects a travel aside even if the model cites it, but 
  assert.equal(f.smart.subscription(id).history[0].unchanged,2);
  assert.equal(reads.length,2);
  assert.equal(batches.length,1);
+});
+
+test('a timed-out fast review batch does not block the rest of the candidate queue',async t=>{
+ const f=await fixture(t),feed='https://news.example.org/rss';
+ const rows=[
+  {title:'The summit opens with trade talks',url:'https://news.example.org/a',searchHit:true,
+   entry:{contentSnippet:'Leaders are negotiating at the G20 summit.'}},
+  {title:'More developments at the conference',url:'https://news.example.org/b',
+   entry:{contentSnippet:'Leaders are negotiating at the G20 summit.'}},
+  {title:'The football team wins the league',url:'https://news.example.org/sports',entry:{}}
+ ];
+ f.smart.channels.feed=async()=>structuredClone(rows);
+ f.smart.compile=async()=>({...basePlan,headline:{clues:{events:['G20 summit']}}});
+ f.smart.jev=async(_,state)=>({answers:{relevant:{noul:state.title===rows[1].title?.9:.1}}});
+ f.smart.readCandidate=async candidate=>({
+  title:candidate.title,url:candidate.url,raw:Buffer.from(candidate.title),extension:'txt',
+  blocks:['At the G20 summit, national leaders agreed on new terms for agricultural exports.']
+ });
+ f.smart.verifyClues=async()=>{throw new DOMException('The operation was aborted due to timeout','TimeoutError');};
+ const {id}=await f.post('projects/save',{name:'Fast summit',collectionMode:'once',
+  spec:{feeds:[feed],keywords:'G20 summit',screeningMode:'title'}});
+ await f.finish(id);
+ const run=f.smart.subscription(id).history[0];
+ assert.equal(run.accepted,1);
+ assert.equal(run.filtered,1);
+ assert.equal(run.failed,1);
+ assert.equal(run.pending??0,0);
+ assert.match(run.details.failed[0].reason,/timed out/);
+ assert.ok(run.details.failed[0].archiveKey);
+ assert.equal(f.desk.db.documents.find(d=>d.url===rows[0].url),undefined);
+ assert.ok(f.desk.db.documents.find(d=>d.url===rows[1].url));
+});
+
+test('new collection waits for an already running story summary before using the model',async t=>{
+ const f=await fixture(t);
+ let finishSummary;
+ const summary=f.workflow.runModel('summary',()=>new Promise(resolve=>{finishSummary=resolve;}));
+ await Promise.resolve();
+ let planned=false;
+ f.smart.compile=async()=>{planned=true;return basePlan;};
+ const {id}=await f.post('projects/save',{name:'Wait for summary',collectionMode:'once',
+  spec:{sites:['https://news.example.org/'],keywords:'tiiny pocket'}});
+ const active=f.smart.active.get(id);
+ try{
+  assert.equal(active.job.progress,'Waiting for the current model request to finish');
+  assert.equal(planned,false);
+ }finally{
+  finishSummary();
+  await summary;
+  await active.job.promise;
+ }
+ assert.equal(planned,true);
 });

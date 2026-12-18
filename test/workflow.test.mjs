@@ -748,6 +748,12 @@ test('background location review caches verified original evidence and the map r
  });
  await new Promise(r=>model.listen(0,'127.0.0.1',r));t.after(()=>model.close());
  await f.post('profiles/save',{id:f.workflow.resolve().id,name:'Location review fixture',baseURL:'http://127.0.0.1:'+model.address().port+'/v1',model:'geo-test',isDefault:true});
+ const collecting={enabled:true,revision:1,screeningQueue:{revision:1,items:[{}],offset:0}};
+ f.desk.db.smartSubscriptions=[collecting];
+ await f.workflow.reviewNextLocation();
+ assert.equal(article.geography.status,'pending');
+ assert.equal(f.workflow.activeModelRequest,null);
+ delete collecting.screeningQueue;
  await f.workflow.reviewNextLocation();
  assert.equal(article.geography.status,'ready');assert.equal(article.geography.locations[0].paragraphId,'p1');
  const reopened=await createApp({dir:f.dir,autoSync:false});t.after(()=>reopened.smart.close());
@@ -1146,4 +1152,64 @@ test('citation job exposes its live retry position and publishes once after reco
  assert.equal(job.citationRetry,undefined);
  assert.equal(f.desk.db.reports.length,1);
  assert.deepEqual(result.citations.map(c=>c.number),[1,2]);
+});
+
+test('summary generation waits through collection and its queued screening slices',async t=>{
+ const {workflow,desk,requests}=await fixture(t);
+ let finishCollection;
+ const collection=workflow.job('smart','test',()=>new Promise(resolve=>{finishCollection=()=>resolve({id:'test'});}));
+ await workflow.summarizeNext();
+ assert.equal(requests.length,0);
+ finishCollection();
+ await collection.promise;
+ const project={enabled:true,revision:2,screeningQueue:{revision:2,items:[{},{}],offset:1}};
+ desk.db.smartSubscriptions=[project];
+ await workflow.summarizeNext();
+ assert.equal(requests.length,0);
+ project.screeningQueue.offset=2;
+ await workflow.summarizeNext();
+ assert.equal(requests.length,1);
+});
+
+test('manual briefings and reader summaries wait for collection and resume automatically',async t=>{
+ const {workflow,desk,requests,a}=await fixture(t);
+ const project={enabled:true,revision:1,screeningQueue:{revision:1,items:[{}],offset:0}};
+ desk.db.smartSubscriptions=[project];
+ const report=await workflow.generateReport({date:'2026-11-05',templateId:'summary',documentIds:[a.id]});
+ const analysis=await workflow.analyze({documentId:a.id,mode:'summary',language:'English'});
+ await t.waitFor(()=>assert.equal(report.progress,'Paused while collection is in progress'));
+ assert.equal(requests.length,0);
+ await workflow.tick();
+ assert.equal([...workflow.jobs.values()].filter(job=>job.kind==='report').length,1);
+ delete project.screeningQueue;
+ await Promise.all([report.promise,analysis.promise]);
+ assert.equal(report.status,'completed',report.error);
+ assert.equal(analysis.status,'completed',analysis.error);
+});
+
+test('the LLM queue finishes the active request, then dispatches by priority and FIFO',async t=>{
+ const {workflow,desk}=await fixture(t);
+ let finish;
+ const current=workflow.runModel('briefing',()=>new Promise(resolve=>{finish=resolve;}));
+ await Promise.resolve();
+ const project={enabled:true,revision:1,screeningQueue:{revision:1,items:[{}],offset:0}};
+ desk.db.smartSubscriptions=[project];
+ const order=[];
+ const submit=(priority,label)=>workflow.runModel(priority,()=>order.push(label));
+ const queued=[
+  submit('probe','probe'),submit('location','map'),submit('summary','summary'),submit('briefing','briefing'),
+  submit('interactive','chat'),submit('interactive','reader')
+ ];
+ const abort=new AbortController();
+ const cancelled=workflow.runModel('interactive',()=>assert.fail('cancelled model call started'),{signal:abort.signal});
+ const rejected=assert.rejects(cancelled,{name:'AbortError'});
+ abort.abort();
+ const collection=submit('collection','collection');
+ assert.deepEqual(order,[]);
+ finish();
+ await Promise.all([current,rejected,collection]);
+ assert.deepEqual(order,['collection']);
+ project.enabled=false;
+ await Promise.all(queued);
+ assert.deepEqual(order,['collection','chat','reader','briefing','summary','map','probe']);
 });
