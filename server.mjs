@@ -203,7 +203,7 @@ export async function createApp({dir=process.env.NEWS_DESK_DATA||join(root,'data
           const upstream=await fetch(modelURL(input.baseURL,'models'),{headers:input.apiKey?{Authorization:`Bearer ${input.apiKey}`}:{},signal:AbortSignal.timeout(15000)});const data=await upstream.json();if(!upstream.ok)throw new Error(data.error?.message||`接口返回 HTTP ${upstream.status}`);return json(200,{models:(data.data||[]).map(m=>m.id)});
         }
         if(path==='/api/test-model'){
-          await modelCall(input,[{role:'user',content:'Reply with OK.'}]);return json(200,{ok:true});
+          await workflow.runModel('interactive',()=>modelCall(input,[{role:'user',content:'Reply with OK.'}]));return json(200,{ok:true});
         }
         if(path==='/api/research'||path==='/api/summary'){
           const controller=new AbortController();res.on('close',()=>{if(!res.writableEnded)controller.abort();});
@@ -220,7 +220,8 @@ export async function createApp({dir=process.env.NEWS_DESK_DATA||join(root,'data
           const researchStep=async(stage,config,messages,valid)=>{
             const key=hash(JSON.stringify([stage,config,stage==='规划资料检索'?null:filters,edition?.id,messages]));
             if(!input.force&&researchCache.has(key))return researchCache.get(key);
-            const answer=await callResearch(stage,config,messages);
+            const call=()=>callResearch(stage,config,messages);
+            const answer=await workflow.runModel('interactive',call,{signal:controller.signal});
             if(valid(answer))remember(key,answer);
             return answer;
           };

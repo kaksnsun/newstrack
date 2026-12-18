@@ -356,6 +356,78 @@ export class Workflow{
     const {apiKey,...publicProfile}=profile;
     return [{...publicProfile,isDefault:true,hasKey:!!apiKey}];
   }
+  collectionPending(){
+    if([...this.jobs.values()].some(job=>job.kind==='smart'&&job.status==='running'))return true;
+    return this.desk.db.smartSubscriptions?.some(project=>{
+      const queue=project.screeningQueue;
+      return project.enabled&&queue&&queue.revision===project.revision&&queue.items.length>(queue.offset||0);
+    })||false;
+  }
+  async waitForCollection(signal,job){
+    const progress=job?.progress;
+    while(this.collectionPending()){
+      if(job)job.progress='Paused while collection is in progress';
+      await delay(250,undefined,{signal});
+    }
+    signal?.throwIfAborted();
+    if(job)job.progress=progress;
+  }
+  modelQueue=[];
+  activeModelRequest=null;
+  modelQueueTimer=null;
+  runModel(priority,run,{signal,job}={}){
+    const rank={collection:0,interactive:1,briefing:2,summary:3,location:4,probe:5}[priority];
+    if(signal?.aborted)return Promise.reject(signal.reason);
+    return new Promise((resolve,reject)=>{
+      const request={rank,run,resolve,reject,signal,job,progress:job?.progress};
+      request.cancel=()=>{
+        const index=this.modelQueue.indexOf(request);
+        if(index<0)return;
+        this.modelQueue.splice(index,1);
+        reject(signal.reason);
+        this.drainModelQueue();
+      };
+      signal?.addEventListener('abort',request.cancel,{once:true});
+      this.modelQueue.push(request);
+      this.drainModelQueue();
+      if(job&&this.modelQueue.includes(request)){
+        job.progress=this.collectionPending()&&rank>0?'Paused while collection is in progress':'Waiting for the model';
+      }
+    });
+  }
+  drainModelQueue(){
+    clearTimeout(this.modelQueueTimer);
+    this.modelQueueTimer=null;
+    if(this.activeModelRequest||!this.modelQueue.length)return;
+    const collecting=this.collectionPending();
+    // Strict priority across groups and FIFO within each group.
+    let next=-1;
+    for(const [index,request] of this.modelQueue.entries()){
+      if(collecting&&request.rank>0)continue;
+      if(next<0||request.rank<this.modelQueue[next].rank)next=index;
+    }
+    if(next<0){
+      this.modelQueueTimer=setTimeout(()=>this.drainModelQueue(),250);
+      return;
+    }
+    const [request]=this.modelQueue.splice(next,1);
+    const {signal,job,progress,run,resolve,reject}=request;
+    signal?.removeEventListener('abort',request.cancel);
+    if(job)job.progress=progress;
+    const active=Promise.resolve().then(()=>{
+      signal?.throwIfAborted();
+      return run();
+    });
+    this.activeModelRequest={rank:request.rank,promise:active};
+    const finish=()=>{
+      this.activeModelRequest=null;
+      this.drainModelQueue();
+    };
+    active.then(result=>{finish();resolve(result);},error=>{finish();reject(error);});
+  }
+  withCollectionModelActivity(details,run,signal){
+    return this.runModel('collection',()=>this.withModelActivity('llm',details,run),{signal});
+  }
   async withModelActivity(role, details, run){
     const id=randomUUID();
     this.modelActivities.set(id,{role,...details});
@@ -510,6 +582,7 @@ export class Workflow{
       if(draft)draft.briefingId=briefingId;
       const controller=new AbortController(),{signal}=controller;
       reportControls.set(job,{controller,task,get draft(){return draft;}});
+      await this.waitForCollection(signal,job);
       const asOf=input.snapshotAt?Date.parse(input.snapshotAt):null;if(input.snapshotAt&&(!Number.isFinite(asOf)||asOf>Date.now()))throw new Error('资料快照时间无效');
       const born=d=>Date.parse(d?.downloadedAt||d?.collectedAt||'');
       const pinned=prior?.documentIds||input.pausedDocumentIds;
@@ -545,8 +618,9 @@ export class Workflow{
         if([...selectedIds].some(id=>!included.has(id)))throw new Error('部分所选报道无法读取，请返回收件箱确认选材');
       }
       if(!config&&docs.length)throw new Error('请先添加并设置一个默认模型连接');
-      const askFacts=messages=>this.withModelActivity('llm',{title:task?.name,context:projectName,stage:job.progress},
-        ()=>reportModelCall(config,messages,signal,citationTimeout(messages),true));
+      const requestSummary=run=>this.runModel('briefing',run,{signal,job});
+      const askFacts=messages=>requestSummary(()=>this.withModelActivity('llm',{title:task?.name,context:projectName,stage:job.progress},
+        ()=>reportModelCall(config,messages,signal,citationTimeout(messages),true)));
       const countBefore=docs.length;
       if(!prior&&!saved&&taskFocus&&docs.length){
         job.phase='focus';job.progress='正在筛选关注方向';
@@ -561,7 +635,7 @@ export class Workflow{
       const coverageHash=tracking?hash(JSON.stringify(docs.map(d=>[d.id,d.title,d.publishedAt,d.paragraphs]).sort((a,b)=>a[0].localeCompare(b[0])))):null;
       let editionKey,comparisonData,dailyMaterials;
       const saveEdition=async(cited,evidenceCount,snapshotAt,materialStats,unchanged=false)=>{
-        signal.throwIfAborted();
+        await this.waitForCollection(signal,job);
         // Once publication starts, controls can no longer roll it back.
         reportControls.delete(job);
         ensureEditionNumbers(this.desk.db,briefingId);
@@ -659,7 +733,7 @@ export class Workflow{
           draft.reviewGroups||={};
           if(Object.hasOwn(draft.reviewGroups,groupKey))return draft.reviewGroups[groupKey];
           if(publishedNotes[groupKey]&&!prior)return publishedNotes[groupKey];
-          const plan=await this.withModelActivity('llm',{title:task?.name||snapshot.name,context:projectName,stage:job.progress},()=>reportModelCall(config,messages,signal));
+          const plan=await requestSummary(()=>this.withModelActivity('llm',{title:task?.name||snapshot.name,context:projectName,stage:job.progress},()=>reportModelCall(config,messages,signal)));
           usedNotes.set(groupKey,plan);
           draft.reviewGroups[groupKey]=plan;
           await this.desk.persist();
@@ -761,6 +835,7 @@ export class Workflow{
       job.reportTiming={startedAt,estimatedEnd:null};
       const callReport=async(messages,phase)=>{
         signal.throwIfAborted();
+        if(this.collectionPending())await this.waitForCollection(signal,job);
         const start=Date.now(),reading=phase==='read',merging=phase==='merge';
         // For a single chunk the "read" response is already the full draft.
         const memoKey=reading&&!groups&&(!freshWrite||chunks.length>1)?requestKey(messages):null;
@@ -773,9 +848,9 @@ export class Workflow{
         else if(phase==='citations'&&samples.checks)estimate=samples.checkMs/samples.checks*(job.verification?.remaining||1);
         job.reportTiming.estimatedEnd=estimate>0?start+estimate:null;
         try{
-          const result=await this.withModelActivity('llm',{
+          const result=await requestSummary(()=>this.withModelActivity('llm',{
             title:task?.name||snapshot.name,context:projectName,stage:job.progress
-          },()=>reportModelCall(config,messages,signal,phase==='citations'||materialStats?.memory?citationTimeout(messages):undefined,!!materialStats?.memory));
+          },()=>reportModelCall(config,messages,signal,phase==='citations'||materialStats?.memory?citationTimeout(messages):undefined,!!materialStats?.memory)));
           if(memoKey)usedNotes.set(memoKey,result);
           const duration=Math.max(1,Date.now()-start);
           if(phase==='citations'){samples.checkMs=(samples.checkMs||0)+duration;samples.checks=(samples.checks||0)+1;}
@@ -941,15 +1016,16 @@ export class Workflow{
     },{date,projectId,projectIds,templateId:template.id,scheduled,reportKind:delta?'delta':'full',...(task?{taskId:task.id}:{})});
   }
   async reviewNextLocation(){
-    if(this.geoActive||this.modelActivities.size||this.summaryActive||[...this.jobs.values()].some(j=>j.status==='running'&&j.kind==='report')||!this.activeProfile()||Date.now()<this.geoRetryAt)return;
+    if(this.collectionPending()||this.geoActive||this.modelActivities.size||this.summaryActive||[...this.jobs.values()].some(j=>j.status==='running'&&j.kind==='report')||!this.activeProfile()||Date.now()<this.geoRetryAt)return;
     const doc=this.desk.db.documents.find(d=>d.geography?.status==='pending'&&!d.deletedAt&&!d.supersededBy&&!d.isDemo&&!d.fullTextId&&!d.pendingFullText&&
       !(d.geography.retryAt>Date.now()));
     if(!doc)return;
     this.geoActive=true;
     const initial=doc.geography;
     try{
-      const reviewed=await this.withModelActivity('llm',{title:doc.title,stage:'核对事件地点'},()=>
-        verifyGeography(doc,messages=>modelCall(this.resolve(),messages)));
+      const reviewed=await this.runModel('location',()=>
+        this.withModelActivity('llm',{title:doc.title,stage:'核对事件地点'},()=>
+          verifyGeography(doc,messages=>modelCall(this.resolve(),messages))));
       if(doc.geography===initial)doc.geography=reviewed;
     }catch{
       initial.retryAt=Date.now()+3600000;
@@ -1012,7 +1088,8 @@ export class Workflow{
   // Keep the current batch across scheduler ticks and page reloads until the queue drains.
   summaryProcessed=new Set();
   async summarizeNext({retryOnly=false}={}){
-    if(this.summaryActive||this.modelActivities.size||[...this.jobs.values()].some(j=>j.status==='running'&&j.kind==='report')||!this.activeProfile())return;
+    if(this.collectionPending()||this.summaryActive||this.modelActivities.size||
+      [...this.jobs.values()].some(j=>j.kind==='report'&&j.status==='running')||!this.activeProfile())return;
     const queued=d=>d.summaryState==='queued'&&!d.pendingFullText&&!d.fullTextId&&!d.deletedAt&&!d.supersededBy;
     const docs=this.desk.db.documents;
     const d=docs.find(doc=>doc.retrySummary&&queued(doc))||(!retryOnly&&docs.find(queued));
@@ -1024,7 +1101,7 @@ export class Workflow{
       if(summaryStatus(d)==='ready'){d.summaryState='ready';return;}
       const excerpts=d.paragraphs.slice(0,10).map((p,i)=>({docId:d.id,paragraphId:p.id,title:d.title,text:p.text,sourceName:d.sourceName,number:i+1}));
       if(!excerpts.length)throw new Error('没有可用于生成摘要的正文');
-      const answer=await this.withModelActivity('llm',{title:d.title,stage:'生成摘要',documentId:d.id},()=>modelCall(this.resolve(),[{role:'system',content:evidenceSystem},{role:'user',content:'Summarize the supplied passages in at most two sentences, in the language of the article. Include inline [number] citations.\n'+excerpts.map(x=>'['+x.number+'] '+x.text).join('\n')}]));
+      const answer=await this.runModel('summary',()=>this.withModelActivity('llm',{title:d.title,stage:'生成摘要',documentId:d.id},()=>modelCall(this.resolve(),[{role:'system',content:evidenceSystem},{role:'user',content:'Summarize the supplied passages in at most two sentences, in the language of the article. Include inline [number] citations.\n'+excerpts.map(x=>'['+x.number+'] '+x.text).join('\n')}])));
       d.shortSummary=citeAnswer(answer,excerpts);d.summaryState='ready';
     }catch(error){d.summaryState='failed';d.summaryError=error.message;}
     finally{
@@ -1048,9 +1125,11 @@ export class Workflow{
     if(cached&&!input.force&&cached.version===d.version&&(cached.modelKey===modelKey||
       (!cached.modelKey&&config.updatedAt<=cached.createdAt)))return {cached:true,result:cached};
     return this.job('analysis',key,async job=>{
-      const callAnalysis=(messages,options)=>this.withModelActivity('llm',{
-        title:d.title,stage:job.progress,mode
-      },()=>modelCall(config,messages,options));
+      const callAnalysis=(messages,options)=>{
+        const request=()=>this.withModelActivity('llm',{title:d.title,stage:job.progress,mode},
+          ()=>modelCall(config,messages,options));
+        return this.runModel('interactive',request,{job});
+      };
       const all=evidenceFor([d],{all:true}),batches=[],notes=[];
       let batch=[],size=0;
       for(const passage of all){
@@ -1334,6 +1413,7 @@ export class Workflow{
     return job;
   }
   async tick(now=new Date()){
+    if(this.collectionPending())return;
     const db=this.desk.db;
     if([...this.jobs.values()].some(j=>j.kind==='report'&&j.status==='running'))return;
     const due=db.briefingTasks.find(t=>!['paused','running'].includes(t.status)&&!t.projectDeleted&&

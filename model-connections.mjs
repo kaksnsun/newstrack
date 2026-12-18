@@ -31,17 +31,20 @@ export async function modelConnection(action, input, workflow, smart) {
       if (role === 'llm') models.push(...unknown);
       else if (!models.length && unknown.length > 0 && unknown.length <= 3) {
         // Some local servers expose only IDs. Check the role-specific protocol.
-        const checks = await Promise.allSettled(unknown.map(id => smart.jev(
+        const checks = await Promise.allSettled(unknown.map(id => workflow.runModel('interactive',()=>smart.jev(
           {...config,model:id}, 'Connection test: a news article.',
           {relevant:{type:'noul',instructions:'Is this a news article?'}}, AbortSignal.timeout(6000)
-        )));
+        ))));
         models.push(...unknown.filter((_, index) => checks[index].status === 'fulfilled'));
       } else if (unknown.includes(saved?.model)) models.push(saved.model);
       return { models: [...new Set(models)] };
     }
     if (!model) throw new Error('请选择模型');
     if (role === 'jev') await smart.testConnection({ type:'jev', config:{...config, clearKey: !apiKey} });
-    else await modelCall({...config, maxTokens:null}, [{role:'user',content:'Reply with OK.'}], {signal:AbortSignal.timeout(45000)});
+    else {
+      const priority=action==='verify'&&!Object.hasOwn(input,'baseURL')?'probe':'interactive';
+      await workflow.runModel(priority,()=>modelCall({...config, maxTokens:null}, [{role:'user',content:'Reply with OK.'}], {signal:AbortSignal.timeout(45000)}));
+    }
     if (action === 'save') {
       if (role === 'jev') {
         await smart.saveConnections({jev:{baseURL,model,apiKey,clearKey:!apiKey}});
