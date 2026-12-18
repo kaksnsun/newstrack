@@ -180,7 +180,6 @@ function render(){
  const available=radarProjects.filter(id=>projects().some(p=>p.id===id));
  if(available.length!==radarProjects.length)radarProjects=available;
  if(page==='sources'&&!projects().some(p=>p.id===activeProject))activeProject=projects()[0]?.id||'';
- if(!db.preferences?.completed&&page!=='settings')return renderOnboarding();
  const openOutcomes=new Set($$('[data-outcome][aria-expanded="true"]').map(b=>b.getAttribute('aria-controls')));
  const expandedMatches=new Set($$('.search-matches details[open]').map(el=>el.dataset.matchesFor));
  const unread=docs().filter(d=>!d.read).length;
@@ -222,10 +221,6 @@ function render(){
   field?.focus({preventScroll:true});
   if(field&&caret)field.setSelectionRange(...caret);
  }
-}
-function renderOnboarding(){
- $('#app').innerHTML=`<main class="project-onboarding"><header><span class="press-brand" role="img" aria-label="Newstrack">${wordmark}</span><button class="text-btn" data-go="storage">数据储存</button></header><div class="projects-head"><h1>创建第一个项目</h1><button class="text-btn" data-project-skip>稍后创建 →</button></div>${projectUI.wizard(db,null)}</main>`;localize();
-
 }
 function systemTimeZoneField(){
  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone||db.preferences.timeZone||'UTC';
@@ -523,7 +518,7 @@ function confirmTracking(task,action){
 function libraryKey(key){return db.storage?.libraryId?key+':'+db.storage.libraryId:key;}
 const formDraftKey='newstrack-create-form-v1';
 function rememberCreationForm(){
- const form=document.querySelector('dialog[open] #project-form, .project-onboarding #project-form, dialog[open] #briefing-form');
+ const form=document.querySelector('dialog[open] #project-form, dialog[open] #briefing-form');
  try{
   if(!form||form.dataset.id||form.dataset.task){sessionStorage.removeItem(libraryKey(formDraftKey));return;}
   const draft={hash:location.hash,kind:form.id,request:form.dataset.request};
@@ -553,7 +548,9 @@ function reopenCreationForm(){
  if(draft.kind==='project-form'){
   const saved=draft.request&&projects().find(p=>p.requestId===draft.request);
   if(saved){viewProject(saved.id);return;}
-  if(!$('.project-onboarding #project-form'))projectEditor();
+  // Older tabs saved a blank project form even when the user never opened an editor.
+  if(!draft.step&&!draft.name?.trim()&&!draft.pending&&!draft.spec?.feeds?.length&&!draft.spec?.sites?.length)return;
+  projectEditor();
   const form=$('#project-form');
   projectUI.restoreCreationDraft(form,draft);localize(form);
   if(draft.request)form.dataset.request=draft.request;
@@ -1956,7 +1953,6 @@ document.addEventListener('click',async event=>{
   if(b.hasAttribute('data-check-urls')){await projectUI.checkURLs(b.form,api);return;}
   if(b.hasAttribute('data-remove-url')){const f=b.form;b.closest('.custom-source').remove();projectUI.refreshSources(f);return;}
   if(b.hasAttribute('data-project-back')){projectUI.step(b.form,Number(b.form.dataset.step)-1);localize(b.form);return;}
-  if(b.hasAttribute('data-project-skip')){await api('preferences',{completed:true});await load();go('sources');return;}
   if(b.dataset.projectDelete){
    const project=projects().find(p=>p.id===b.dataset.projectDelete);
    if(!project)return;
@@ -2149,7 +2145,6 @@ document.addEventListener('click',async event=>{
   if(a==='edit-template')templateModal();
   if(b.dataset.templateEdit)templateModal({id:b.dataset.templateEdit,fromManager:true});
   if(b.dataset.templateDelete)confirmTemplateDelete(b.dataset.templateDelete);
-  if(a==='restart-onboarding')projectEditor();
   if(a==='export-report')exportResult(selectedReport(),briefingTasks().find(t=>t.id===activeBriefing).name+' '+selectedReport().date);
 
   if(b.hasAttribute('data-retry-incomplete')){await retryIncomplete(b);return;}
@@ -2205,7 +2200,7 @@ document.addEventListener('submit',async event=>{
    }
    if(step<2){projectUI.step(form,step+1);localize(form);return;}
    if(!form.reportValidity())return;
-   await guarded(submit,async()=>{if(!payload.id)payload.requestId=form.dataset.request||=crypto.randomUUID();if(form.dataset.profile)payload.profileId=form.dataset.profile;if(payload.id)payload.prompt=projects().find(p=>p.id===payload.id)?.prompt||'';const project=await api('projects/save',payload);if(!db.preferences.completed)await api('preferences',{completed:true});if($('#modal').open)$('#modal').close();await load();viewProject(project.id);});return;
+   await guarded(submit,async()=>{if(!payload.id)payload.requestId=form.dataset.request||=crypto.randomUUID();if(form.dataset.profile)payload.profileId=form.dataset.profile;if(payload.id)payload.prompt=projects().find(p=>p.id===payload.id)?.prompt||'';const project=await api('projects/save',payload);if($('#modal').open)$('#modal').close();await load();viewProject(project.id);});return;
   }
   await guarded(submit,async()=>{
   const data=Object.fromEntries(new FormData(form));
@@ -2323,7 +2318,7 @@ document.addEventListener('input',event=>{
  searchResults=null;clearTimeout(searchTimer);renderInboxResults();
  if(q)searchTimer=setTimeout(runSearch,60);
 });
-document.addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'&&db.preferences.completed){event.preventDefault();if(!$('#chat').open)openChat(defaultChatScope());else $('#chat-query')?.focus();}if((event.metaKey||event.ctrlKey)&&event.key==='Enter'&&$('#chat').open){event.preventDefault();sendChat();}});
+document.addEventListener('keydown',event=>{if((event.metaKey||event.ctrlKey)&&event.key.toLowerCase()==='k'&&chatStorage&&!storageInterrupted){event.preventDefault();if(!$('#chat').open)openChat(defaultChatScope());else $('#chat-query')?.focus();}if((event.metaKey||event.ctrlKey)&&event.key==='Enter'&&$('#chat').open){event.preventDefault();sendChat();}});
 async function openHash(){const p=new URLSearchParams(location.hash.slice(1)),view=p.get('view');if(['projects','subscriptions','sources'].includes(view)){const id=p.get('project');if(id&&projects().some(x=>x.id===id))viewProject(id);else go('sources');return;}if(['smart-settings','models','jev','storage'].includes(view)){go(view);return;}if(view==='inbox'){const ids=[...new Set(p.getAll('project'))].filter(id=>projects().some(x=>x.id===id));go(view,p.get('filter'),ids);return;}if(view==='report'){openBriefing(p.get('task')||'',p.get('edition')||'',p.get('kind'),p.get('date'));return;}if(['favorites','settings'].includes(view)){go(view);return;}if(['earth','map'].includes(p.get('view'))){if(page!=='earth')go('earth');return;}if(p.get('doc'))await openReader(p.get('doc'),p.get('p')||'');else if(!view&&page!=='earth')go('earth');}
 document.addEventListener('toggle',event=>{
  if(event.target.id==='backup-history'&&event.target.open)void loadHistory(event.target,api,ic);
@@ -2371,7 +2366,7 @@ function refreshSummaryStates(previous){
  }
  return readerChanged;
 }
-async function poll(){if(storageInterrupted||polling||!db.preferences?.completed)return;polling=true;try{
+async function poll(){if(storageInterrupted||polling)return;polling=true;try{
  const oldSmart=projectSnapshot(),oldNews=newsSnapshot(),previous=db.documents;
  await load(true);paintModelLamp();void checkModelConnection();
  const newsChanged=previous!==db.documents&&oldNews!==newsSnapshot();

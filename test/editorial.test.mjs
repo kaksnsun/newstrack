@@ -1,3 +1,4 @@
+import {earthPage} from '../public/earth-page.js';
 import {storageRow} from '../public/storage-ui.js';
 import * as briefUI from '../public/briefing-ui.js';
 import {nextBriefingAt,briefingProjectIds} from '../public/briefing-time.js';
@@ -23,9 +24,43 @@ test('all editorial pages render with content islands, editable forms and workin
  const fixture={preferences:{completed:true,timeZone:'Asia/Shanghai',summaryTime:'08:00',interests:['人工智能'],interestText:'用户的研究方向',activeTemplateId:'default'},documents:[{id:'doc1',title:'收藏',excerpt:'原始新闻正文，不是界面文字。',topic:'人工智能',sourceName:'来源名称',sourceId:'s1',collectedAt:'2026-11-06T01:00:00Z',publishedAt:'2026-11-06T01:00:00Z',saved:true,read:false}],sources:[{id:'s1',name:'来源名称',type:'file',enabled:true}],profiles:[{id:'m1',name:'模型名称',model:'fixture',baseURL:'http://localhost:1234/v1',isDefault:true}],templates:[{id:'default',name:'每日重点简报',prompt:'请保留这个原始 prompt',builtIn:true}],reports:[],jobs:[],scheduler:{},catalog:[]};
  let source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');source=source.replace(/^import .*;\n/gm,'');source=source.slice(0,source.indexOf('initLanguage();\ntry{'));
  source+='\nchatStorage={failed:new Set(),pending:new Set(),save(){},flush:async()=>true,load:async()=>[]};'; // No live API in the renderer fixture.
- const run=new AsyncFunction('document','window','localStorage','requestAnimationFrame','CSS','e','markdown','localize','languageControl','fixture','destroyEarth','location','history','projectUI','smartUI', 'smartBadges','smartInboxFilters','subscriptionHub','smartModalBody','smartHistoryBody','smartReaderPanel','getLanguage','translateUI','summarySource','briefUI','nextBriefingAt','briefingProjectIds','storageRow',source+`\ndb=fixture;reportTemplate='default';return {render,go,openHash,scheduleFields,refreshSummaryStates,openBriefing,renderOnboarding,renderReader,renderChat,conversations,chatFilters,resetChat(){activeChat=null;},openFileImport,templateModal,setReader(value,paragraph=''){reader=value;highlight=paragraph;}};`);
+ const run=new AsyncFunction('document','window','localStorage','requestAnimationFrame','CSS','e','markdown','localize','languageControl','fixture','destroyEarth','location','history','projectUI','smartUI', 'smartBadges','smartInboxFilters','subscriptionHub','smartModalBody','smartHistoryBody','smartReaderPanel','getLanguage','translateUI','summarySource','briefUI','nextBriefingAt','briefingProjectIds','storageRow','earthPage','mountEarth','sessionStorage',source+`\ndb=fixture;reportTemplate='default';return {render,go,openHash,scheduleFields,refreshSummaryStates,openBriefing,reopenCreationForm,renderReader,renderChat,conversations,chatFilters,resetChat(){activeChat=null;},openFileImport,templateModal,setReader(value,paragraph=''){reader=value;highlight=paragraph;}};`);
  const location={hash:'',pathname:'/'};
- const {languageControl}=await import('../public/i18n.js');const memory=new Map();const storage={getItem(key){return memory.get(key)||null},setItem(key,value){memory.set(key,value)}};const methods=await run(document,{scrollTo(){},addEventListener(){}},storage,()=>{}, {escape:x=>x},escapeHTML,markdown,()=>{},languageControl,fixture,()=>{},location,{replaceState(_state,_unused,hash){location.hash=hash;}},projectUI,smartUI,smartUI.smartBadges,smartUI.smartInboxFilters,smartUI.subscriptionHub,smartUI.smartModalBody,smartUI.smartHistoryBody,smartUI.smartReaderPanel,getLanguage,translateUI,summarySource,briefUI,nextBriefingAt,briefingProjectIds,storageRow);
+ const session=new Map();
+ const sessionStorage={getItem:key=>session.get(key),setItem:(key,value)=>session.set(key,value),removeItem:key=>session.delete(key)};
+ const {languageControl}=await import('../public/i18n.js');const memory=new Map();const storage={getItem(key){return memory.get(key)||null},setItem(key,value){memory.set(key,value)}};const methods=await run(document,{scrollTo(){},addEventListener(){}},storage,()=>{}, {escape:x=>x},escapeHTML,markdown,()=>{},languageControl,fixture,()=>{},location,{replaceState(_state,_unused,hash){location.hash=hash;}},projectUI,smartUI,smartUI.smartBadges,smartUI.smartInboxFilters,smartUI.subscriptionHub,smartUI.smartModalBody,smartUI.smartHistoryBody,smartUI.smartReaderPanel,getLanguage,translateUI,summarySource,briefUI,nextBriefingAt,briefingProjectIds,storageRow,earthPage,()=>{},sessionStorage);
+ await t.test('first launch opens the map, honors bookmarks and creates projects only on request',async()=>{
+  const original={...fixture};
+  const modal=document.querySelector('#modal');
+  try{
+   Object.assign(fixture,{preferences:{...fixture.preferences,completed:false},documents:[],sources:[],profiles:[]});
+   methods.render();
+   assert.ok(document.querySelector('.press-nav [data-go=earth][aria-current=page]'));
+   assert.ok(document.querySelector('.page-earth [data-earth-globe]'));
+   assert.equal(document.querySelector('#project-form'),null);
+   const key='newstrack-create-form-v1';
+   sessionStorage.setItem(key,JSON.stringify({kind:'project-form',hash:'',step:0,name:'',spec:{feeds:[],sites:[]}}));
+   methods.reopenCreationForm();
+   assert.equal(session.has(key),false);
+   assert.equal(document.querySelector('#project-form'),null);
+   for(const [view,selector] of [['report','.page-report'],['inbox','.page-inbox'],['projects','.page-sources']]){
+    location.hash='#view='+view;
+    await methods.openHash();
+    assert.ok(document.querySelector(selector),view);
+    assert.equal(document.querySelector('#project-form'),null);
+   }
+   assert.equal(document.querySelector('.project-empty h2').textContent,'暂无项目');
+   modal.showModal=()=>modal.open=true;
+   document.querySelector('.project-index [data-project-new]').click();
+   assert.equal(modal.open,true);
+   assert.equal(modal.querySelectorAll('#project-form fieldset').length,3);
+   assert.equal(modal.querySelector('[data-ui-language]'),null);
+  }finally{
+   modal.open=false;modal.innerHTML='';delete modal.showModal;
+   Object.assign(fixture,original);
+   session.clear();
+  }
+ });
  await t.test('briefing schedules use the device time zone without a visible zone picker',()=>{
   const deviceZone=Intl.DateTimeFormat().resolvedOptions().timeZone;
   const otherZone=deviceZone==='Asia/Shanghai'?'America/New_York':'Asia/Shanghai';
@@ -658,8 +693,6 @@ test('all editorial pages render with content islands, editable forms and workin
   assert.equal(new Set(prompts()).size,3);
   panel.close();
  });
- methods.renderOnboarding();assert.equal(document.querySelectorAll('#project-form fieldset').length,3);assert.ok(document.querySelector('[data-project-skip]'));
- assert.equal(document.querySelector('[data-ui-language]'),null);
  setLanguage('zh');
 });
 test('citation chrome translates while report conclusions, publisher names and source excerpts retain their language',()=>{

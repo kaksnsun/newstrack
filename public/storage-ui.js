@@ -54,7 +54,7 @@ export async function loadHistory(panel,api,ic) {
 }
 
 export function recoveryPage(wordmark,changed=false) {
-  return `<main class="project-onboarding library-recovery">
+  return `<main class="library-recovery">
     <header><span class="press-brand">${wordmark}</span></header>
     <h1 class="heading-5">${changed?'存储位置已变更':'无法访问数据文件夹'}</h1>
     <p>${changed?'请刷新页面，打开当前资料库。':'定时任务已暂停。请确认文件夹仍在原位并允许读写，然后重新连接。'}</p>
