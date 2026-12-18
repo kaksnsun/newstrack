@@ -117,7 +117,7 @@ test('channel details distinguish zero hits from unsupported methods and escape 
  const rows=document.querySelectorAll('.publisher-counts>div');
  assert.equal(rows.length,2);
  assert.equal(rows[0].querySelector('script'),null);
- assert.match(rows[0].textContent,/站内搜索 3/);
- assert.match(rows[0].textContent,/新闻索引 0/);
- assert.doesNotMatch(rows[1].textContent,/站内搜索/);
+ assert.match(rows[0].textContent,/Site search 3/);
+ assert.match(rows[0].textContent,/News index 0/);
+ assert.doesNotMatch(rows[1].textContent,/Site search/);
 });

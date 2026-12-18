@@ -1,5 +1,7 @@
 import {escapeHTML as e} from './citations.js';
-import {localize, translateUI} from './i18n.js';
+import {uiMessage} from './i18n.js';
+
+const savedKeyHint = 'Key saved. Leave blank to keep it.';
 
 export function openModelEditor(role, db, {openModal, api, saved}) {
   const llm = db.profiles.find(p=>p.isDefault) || db.profiles[0];
@@ -9,16 +11,16 @@ export function openModelEditor(role, db, {openModal, api, saved}) {
   const baseURL = current?.baseURL || (role === 'jev' ? llm?.baseURL : hasJev && jev.baseURL) || '';
   openModal('model-connection', `<form id="model-connection">
     <fieldset class="model-fields">
-    <label class="field">${role==='llm'?'OpenAI-compatible API URL':'API 根地址'}<input name="baseURL" type="url" placeholder="http://localhost:1234/v1" autocomplete="off" required value="${e(baseURL)}"></label>
-    <label class="field">API Key<input type="password" name="apiKey" autocomplete="new-password" placeholder="${current?.hasKey?'已保存密钥；留空保持不变':''}"></label>
-    <label class="field" data-picker hidden>模型<select name="choice"></select></label>
-    <div class="model-detection"><span role="status" aria-live="polite"></span><button type="button" class="text-btn" data-detect>重新检测</button></div>
-    ${role==='llm'?`<details class="model-advanced"><summary>高级设置</summary>
-      <label class="field">最大输出 tokens<input name="maxTokens" type="number" min="256" max="16384" placeholder="使用模型服务默认值" value="${e(current?.maxTokens??'')}"></label>
+    <label class="field">${role==='llm'?'OpenAI-compatible API URL':'API base URL'}<input name="baseURL" type="url" placeholder="http://localhost:1234/v1" autocomplete="off" required value="${e(baseURL)}"></label>
+    <label class="field">API key<input type="password" name="apiKey" autocomplete="new-password" placeholder="${current?.hasKey?savedKeyHint:''}"></label>
+    <label class="field" data-picker hidden>Model<select name="choice"></select></label>
+    <div class="model-detection"><span role="status" aria-live="polite"></span><button type="button" class="text-btn" data-detect>Detect again</button></div>
+    ${role==='llm'?`<details class="model-advanced"><summary>Advanced settings</summary>
+      <label class="field">Maximum output tokens<input name="maxTokens" type="number" min="256" max="16384" placeholder="Use model server default" value="${e(current?.maxTokens??'')}"></label>
     </details>`:''}</fieldset>
     <p class="form-error" role="alert"></p>
-    <footer class="dialog-footer"><button class="btn primary" type="submit" disabled>验证并保存</button></footer>
-    </form>`, role==='llm'?'编辑 LLM 连接':'编辑 JEV 连接');
+    <footer class="dialog-footer"><button class="btn primary" type="submit" disabled>Verify and save</button></footer>
+    </form>`, role==='llm'?'Edit LLM connection':'Edit JEV connection');
   const form = document.querySelector('#model-connection');
   const dialog = form.closest('dialog');
   const {baseURL:address, apiKey:key, choice} = form.elements;
@@ -33,7 +35,7 @@ export function openModelEditor(role, db, {openModal, api, saved}) {
     clearTimeout(timer);controller?.abort();
     picker.hidden=true;choice.replaceChildren();error.textContent='';update();
     if(!address.validity.valid){status.textContent='';return;}
-    status.textContent=translateUI('正在检测模型…');
+    status.textContent='Detecting models…';
     timer=setTimeout(async()=>{
       controller=new AbortController();
       try {
@@ -42,13 +44,13 @@ export function openModelEditor(role, db, {openModal, api, saved}) {
         const preferred=previous || (baseURL===address.value.trim()?current?.model:'');
         const model=models.length===1?models[0]:models.includes(preferred)?preferred:'';
         if(models.length){
-          if(models.length>1)choice.add(new Option(translateUI('请选择模型'),''));
+          if(models.length>1)choice.add(new Option('Select a model',''));
           for(const id of models){const option=new Option(id,id);option.dataset.content='';choice.add(option);}
           choice.value=model;picker.hidden=false;status.textContent='';
-        }else status.textContent=translateUI(role.toUpperCase()+' 模型未检测到，请检查服务后重新检测');
+        }else status.textContent=`No ${role.toUpperCase()} models detected. Check the service and try again.`;
       }catch(err){
         if(version!==revision||!live())return;
-        error.textContent=translateUI(err.message);status.textContent='';
+        error.textContent=uiMessage(err, 'Could not load the model list. Check the API address and try again.');status.textContent='';
       }finally{if(version===revision && live())update();}
     },delay);
   }
@@ -56,7 +58,7 @@ export function openModelEditor(role, db, {openModal, api, saved}) {
     if(event.target===address||event.target===key){
       if(event.target===address){key.value='';
         const retain=current?.hasKey&&address.value.trim().replace(/\/+$/,'')===current.baseURL;
-        key.placeholder=retain?translateUI('已保存密钥；留空保持不变'):'';
+        key.placeholder=retain?savedKeyHint:'';
       }
       detect(400);
     }else {error.textContent='';update();}
@@ -67,14 +69,14 @@ export function openModelEditor(role, db, {openModal, api, saved}) {
     const payload={...config(), model:choice.value,maxTokens:form.elements.maxTokens?.value||null};
     saving=true;revision++;clearTimeout(timer);controller?.abort();
     form.querySelector('fieldset').disabled=true;update();
-    error.textContent='';status.textContent=translateUI('正在验证连接…');
+    error.textContent='';status.textContent='Verifying connection…';
     try{
       await api('model-connections/save',payload);
       if(live())dialog.close();
       await saved(role);
-    }catch(err){error.textContent=translateUI(err.message);}
+    }catch(err){error.textContent=uiMessage(err, 'Could not verify the connection. Check the model settings and try again.');}
     finally{saving=false;form.querySelector('fieldset').disabled=false;status.textContent='';update();}
   };
   dialog.addEventListener('close',()=>{revision++;clearTimeout(timer);controller?.abort();},{once:true});
-  localize(form);detect();
+  detect();
 }

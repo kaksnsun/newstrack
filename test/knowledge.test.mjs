@@ -45,7 +45,7 @@ test('background memory counts the full-text child once, keeps private indexes o
  assert.equal(state.verifiedFacts,undefined);
  assert.equal(state.documents[1].knowledge,undefined);
  assert.equal(state.documents[0].knowledgeReady,true);
- assert.match(fullTextSummary([state.documents[0]]),/知识已就绪.*1 \/ 1/);
+ assert.match(fullTextSummary([state.documents[0]]),/Indexed.*1 \/ 1/);
 });
 
 test('verified claims can change citation numbers but not supporting text or wording',async()=>{

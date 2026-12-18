@@ -200,9 +200,9 @@ test('screening keeps all feed candidates and resumes saved work without fetchin
 
 test('cached queries retain the subject and publisher discovery accepts public original URLs',async()=>{
  const {projectQueries,publisherURL,rankCandidates}=await import('../search-discovery.mjs');
- const name='Emrin Rui Ven Wells';
+ const name='Jacky Jie Cai Liang';
  const qs=projectQueries({queries:[name+' site:facebook.com OR site:twitter.com',name+' site:instagram.com']},{keywords:name});
- assert.equal(qs[0],name);assert.ok(qs.includes('"Rui Ven Wells"'));assert.equal(qs.some(q=>q.includes('site:')||q.endsWith('OR')),false);
+ assert.equal(qs[0],name);assert.ok(qs.includes('"Jie Cai Liang"'));assert.equal(qs.some(q=>q.includes('site:')||q.endsWith('OR')),false);
  const bad={url:'http:///go/v1/opaque'};
  assert.equal(publisherURL(bad),'');assert.equal(publisherURL({...bad,original_url:'https://news.example.org/story'}),'https://news.example.org/story');
  assert.equal(rankCandidates([{url:'https://news.example.org/1',title:'Local news'},{url:'https://news.example.org/2',title:name}],name,qs,{})[0].title,name);
@@ -269,11 +269,11 @@ test('RSS preview promotes relevant stories, skips clear nonmatches and overlaps
 
 test('preview safeguards keep explicit subject mentions, search hits and incomplete teasers eligible for a full read',async()=>{
  const {screenFeedPreview}=await import('../rss-screening.mjs');
- const context={key:['v1'],focus:'Emrin Rui Ven Wells'};
+ const context={key:['v1'],focus:'Jacky Jie Cai Liang'};
  let calls=0;
  const negative=async()=>{calls++;return {answers:{relevant:{noul:.01},other:{noul:.99},specific:{noul:.99}}};};
  const long='The article describes the new schedule for an international football championship and lists the dates of each of the regional qualifying matches.';
- for(const [summary,searchHit,priority] of [[long,true,'uncertain'],[long+'…',false,'uncertain'],['Updates',false,'uncertain'],[long+' Emrin Rui Ven Wells',false,'high'],[long,false,'unrelated']]){
+ for(const [summary,searchHit,priority] of [[long,true,'uncertain'],[long+'…',false,'uncertain'],['Updates',false,'uncertain'],[long+' Jacky Jie Cai Liang',false,'high'],[long,false,'unrelated']]){
   const item={url:'https://news.example.org/news',title:'Today',entry:{contentSnippet:summary},searchHit};
   await screenFeedPreview(item,context,negative);
   assert.equal(item.preview.priority,priority);
@@ -505,7 +505,7 @@ test('deleted inbox stories are filtered before title and full review and no lon
  const {runStories,liveRunNumbers}=await import('../public/smart-ui.js');
  const db=f.desk.state();
  assert.equal(runStories(db,{},run,'accepted').length,1);
- assert.match(liveRunNumbers(run,db,{}),/新增<\/span> 1<\/button>.*已删除<\/span> 1/);
+ assert.match(liveRunNumbers(run,db,{}),/New<\/span> 1<\/button>.*Deleted<\/span> 1/);
  const next=await collect('Next');
  assert.equal(next.accepted,1);
  assert.equal(next.filtered,1);
@@ -537,12 +537,12 @@ test('English intake filters website links before title scoring and rejects non-
 
 test('fast person focus admits name variants and only asks JEV about corroborated clues',async t=>{
  const f=await fixture(t),feed='https://news.example.org/rss',scores=[];
- const titles=['Emrin Wells in Brooklyn subway attack','Wells Ruiven subway attack','Emrin Rui Ven Wells update','Brooklyn subway attack prompts debate','Chip manufacturer Milo Wells announces the launch of a new processor','The Fed holds rates'];
+ const titles=['Jacky Liang in Brooklyn subway attack','Liang Jiecai subway attack','Jacky Jie Cai Liang update','Brooklyn subway attack prompts debate','Chip manufacturer Rodrigo Liang announces the launch of a new processor','The Fed holds rates'];
  f.smart.channels.feed=async()=>titles.map((title,i)=>({title,feedURL:feed,url:'https://news.example.org/'+i,entry:{contentSnippet:'Local news'}}));
  f.smart.llm=async()=>JSON.stringify({...basePlan,headline:{person:true},labels:[]});
  f.smart.jev=async(_,state)=>{scores.push(state.title);return {answers:{relevant:{noul:.88}}};};
  f.smart.readCandidate=async()=>assert.fail('No original read during headline admission');
- const {id}=await f.post('projects/save',{name:'New',collectionMode:'once',spec:{keywords:'Emrin Rui Ven Wells',screeningMode:'title',feeds:[feed]}});
+ const {id}=await f.post('projects/save',{name:'New',collectionMode:'once',spec:{keywords:'Jacky Jie Cai Liang',screeningMode:'title',feeds:[feed]}});
  await f.finish(id);
  assert.deepEqual(scores,[titles[3]]);
  assert.equal(f.smart.subscription(id).lastStats.accepted,4);
@@ -551,34 +551,34 @@ test('fast person focus admits name variants and only asks JEV about corroborate
 
 test('precise screening uses direct evidence and sends ambiguous articles to review',async t=>{
  const f=await fixture(t),feed='https://news.example.org/rss';
- f.smart.channels.feed=async()=>['Emrin Wells case update','Local news in Brooklyn'].map((title,i)=>({title,feedURL:feed,url:'https://news.example.org/'+i}));
+ f.smart.channels.feed=async()=>['Jacky Liang case update','Local news in Brooklyn'].map((title,i)=>({title,feedURL:feed,url:'https://news.example.org/'+i}));
  f.smart.compile=async()=>({...basePlan,labels:[],headline:{person:true}});
  f.smart.jev=async()=>({answers:{relevant:{noul:.93}}});
- f.smart.readCandidate=async c=>({title:c.title,url:c.url,blocks:['The case of Emrin Wells prompted a public response in Brooklyn.'],raw:Buffer.from(c.title),extension:'txt'});
+ f.smart.readCandidate=async c=>({title:c.title,url:c.url,blocks:['The case of Jacky Liang prompted a public response in Brooklyn.'],raw:Buffer.from(c.title),extension:'txt'});
  const reviews=[];
  f.smart.review=async(s,p,config,item)=>{reviews.push(item.title);return {rejection:'unclear identity'}};
- const {id}=await f.post('projects/save',{name:'New',collectionMode:'once',spec:{keywords:'Emrin Wells',screeningMode:'full',feeds:[feed]}});
+ const {id}=await f.post('projects/save',{name:'New',collectionMode:'once',spec:{keywords:'Jacky Liang',screeningMode:'full',feeds:[feed]}});
  await f.finish(id);
  assert.deepEqual(reviews,['Local news in Brooklyn']);
  assert.equal(f.smart.subscription(id).lastStats.accepted,1);
- assert.match(f.desk.db.documents[0].smartMatches[id].evidence[0].quote,/Emrin Wells/);
+ assert.match(f.desk.db.documents[0].smartMatches[id].evidence[0].quote,/Jacky Liang/);
 });
 
 test('fast cold start uses snippets as clues, respects global name variants and never opens articles',async t=>{
  const f=await fixture(t),feed='https://news.example.org/rss',seen=[];
- const entries=['Brooklyn subway attack aftermath','New York trial begins','Emrin Wells issues statement','Milo Wells joins chipmaker'].map((title,i)=>({title,url:'https://news.example.org/'+i,feedURL:feed,entry:{}}));
- entries[1].entry.contentSnippet='Emrin Rui Ven Wells was injured in an incident in New York.';
+ const entries=['Brooklyn subway attack aftermath','New York trial begins','Jacky Liang issues statement','Rodrigo Liang joins chipmaker'].map((title,i)=>({title,url:'https://news.example.org/'+i,feedURL:feed,entry:{}}));
+ entries[1].entry.contentSnippet='Jacky Jie Cai Liang was injured in an incident in New York.';
  f.smart.channels.feed=async()=>structuredClone(entries);
  f.smart.compile=async()=>({...basePlan,labels:[],headline:{person:true}});
  f.smart.jev=async(_,state)=>{seen.push(state);return {answers:{relevant:{noul:.84}}};};
  f.smart.readCandidate=async()=>assert.fail('Unexpected full text request');
- const {id}=await f.post('projects/save',{name:'Person',collectionMode:'once',spec:{keywords:'Emrin Rui Ven Wells',region:'全球',screeningMode:'title',feeds:[feed]}});
+ const {id}=await f.post('projects/save',{name:'Person',collectionMode:'once',spec:{keywords:'Jacky Jie Cai Liang',region:'全球',screeningMode:'title',feeds:[feed]}});
  await f.finish(id);
  const p=f.smart.subscription(id);
  assert.ok(seen.some(row=>row.content===entries[1].entry.contentSnippet));
  assert.equal(seen.length,1);
  assert.equal(p.lastStats.accepted,2);
- entries[1].entry.contentSnippet='Emrin Rui Ven Wells was hurt in a Brooklyn subway attack.';
+ entries[1].entry.contentSnippet='Jacky Jie Cai Liang was hurt in a Brooklyn subway attack.';
  await f.smart.run(id).promise;
  assert.ok(seen.some(row=>row.title===entries[0].title));
  assert.ok(!seen.some(row=>row.title===entries[2].title||row.title===entries[3].title));
@@ -587,26 +587,26 @@ test('fast cold start uses snippets as clues, respects global name variants and 
 
 test('event clues use the current project and cannot bypass geographical restrictions',async()=>{
  const {headlinePolicy}=await import('../headline-screening.mjs');
- const s={spec:{keywords:'Emrin Rui Ven Wells',region:'Canada'}},plan={headline:{person:true}};
- const history=[{title:'Emrin Wells and the Brooklyn subway attack'}];
- assert.equal(headlinePolicy(s,plan,[]).classify('Emrin Wells update'),'review');
+ const s={spec:{keywords:'Jacky Jie Cai Liang',region:'Canada'}},plan={headline:{person:true}};
+ const history=[{title:'Jacky Liang and the Brooklyn subway attack'}];
+ assert.equal(headlinePolicy(s,plan,[]).classify('Jacky Liang update'),'review');
  assert.equal(headlinePolicy(s,plan,[]).classify('Brooklyn subway attack hearing'),'reject');
  assert.equal(headlinePolicy(s,plan,[],history).classify('Brooklyn subway attack hearing'),'review');
 });
 
 test('missing project focus cannot save, overwrite a rule or resume a blank project',async t=>{
  const f=await fixture(t);
- const save=spec=>f.smart.handle('/api/projects/save',{name:'Emrin Rui Ven Wells',enabled:false,spec});
+ const save=spec=>f.smart.handle('/api/projects/save',{name:'Jacky Jie Cai Liang',enabled:false,spec});
  const spec={feeds:['https://news.example.org/rss'],interval:30};
  const before=f.desk.db.smartSubscriptions.length;
  for(const screeningMode of ['title','full'])for(const keywords of [undefined,'',' \n\t　',[]]){
   await assert.rejects(save({...spec,screeningMode,keywords}),/请填写关键词或具体需求/);
  }
  assert.equal(f.desk.db.smartSubscriptions.length,before);
- const {id}=await save({...spec,keywords:' Emrin Wells '});
+ const {id}=await save({...spec,keywords:' Jacky Liang '});
  const p=f.smart.subscription(id);
  await assert.rejects(f.smart.save({id,name:p.name,spec:{...spec,keywords:'  '}}),/请填写关键词/);
- assert.equal(p.spec.keywords,'Emrin Wells');
+ assert.equal(p.spec.keywords,'Jacky Liang');
  p.spec.keywords='';
  await assert.rejects(f.smart.toggle(id,true),/请先编辑项目/);
  assert.throws(()=>f.smart.run(id,{resumeOnly:true}),/请先编辑项目/);
@@ -615,9 +615,9 @@ test('missing project focus cannot save, overwrite a rule or resume a blank proj
 
 test('publisher discovery deduplicates RSS and falls back to the feed if the official site fails',async t=>{
  const f=await fixture(t),feed='https://feeds.bbci.co.uk/news/world/rss.xml';
- const title='Emrin Wells and the Brooklyn subway case',url='https://www.bbc.com/news/articles/c123';
+ const title='Jacky Liang and the Brooklyn subway case',url='https://www.bbc.com/news/articles/c123';
  f.smart.channels.feed=async()=>[{url,title,feedURL:feed,entry:{contentSnippet:'Original feed description'}}];
- f.smart.compile=async()=>({...basePlan,labels:[],queries:['Emrin Wells'],includeDomains:[]});
+ f.smart.compile=async()=>({...basePlan,labels:[],queries:['Jacky Liang'],includeDomains:[]});
  const requests=[];
  f.desk.fetcher=async url=>{
   requests.push(url);
@@ -626,7 +626,7 @@ test('publisher discovery deduplicates RSS and falls back to the feed if the off
    '<html><head><meta property="article:published_time" content="2026-11-09"></head></html>'};
  };
  const create=async publisherSearch=>{
-  const {id}=await f.post('projects/save',{name:'Test',collectionMode:'once',spec:{keywords:'Emrin Wells',screeningMode:'title',feeds:[feed],publisherSearch}});
+  const {id}=await f.post('projects/save',{name:'Test',collectionMode:'once',spec:{keywords:'Jacky Liang',screeningMode:'title',feeds:[feed],publisherSearch}});
   await f.finish(id);
   return f.smart.subscription(id).history[0];
  };
@@ -827,9 +827,9 @@ test('a reviewed article completes a pending headline in another project without
 
 test('fast summit review rejects a travel aside even if the model cites it, but retains direct negotiations in the same batch',async t=>{
  const f=await fixture(t),feed='https://news.example.org/rss',keywords='G20 Summit 2026';
- const earthquake='Rescue crews inspect 62 buildings after a local earthquake';
+ const earthquake='At least 62 killed in strong earthquake in China';
  const deal='Trade negotiations enter final round';
- const travel='The governor, traveling to the G20 summit, requested extra equipment for local rescue crews.';
+ const travel='China’s president, who is in Miami for the G20 summit meeting, instructed rescue teams to search for survivors under the debris.';
  const talks='Leaders at the G20 summit negotiated a trade agreement and pledged to end tariffs on agricultural goods.';
  const rows=[
   {url:'https://news.example.org/earthquake',title:earthquake,feedURL:feed,entry:{contentSnippet:travel}},

@@ -4,11 +4,12 @@ import test from 'node:test';
 import {parseHTML} from 'linkedom';
 import {searchInbox,inboxTerms} from '../core.mjs';
 import {inboxPattern,matchPriority} from '../public/search-match.js';
+import {sourceLabel,storyCount} from '../public/i18n.js';
 import {escapeHTML} from '../public/citations.js';
 
 // Exercise the inbox renderer without running the browser startup code.
 const source=await readFile(new URL('../public/app.js',import.meta.url),'utf8');
-const render=new Function('e','q','words','hits','list','selected','inboxPattern','matchPriority',`
+const render=new Function('e','sourceLabel','storyCount','q','words','hits','list','selected','inboxPattern','matchPriority',`
  const docs=()=>list,ic=()=>'',articleStatusLine=()=>'',projects=()=>[],smartBadges=()=>'';
  const iconButton=(name,label,attrs)=>'<button '+attrs+'></button>';
  const readFilter='all',today=()=>'2026-12-17',docDay=d=>d.publishedDay,searchResults=hits;
@@ -18,7 +19,7 @@ const render=new Function('e','q','words','hits','list','selected','inboxPattern
  return inboxContent(list);
 `);
 function inbox(query,list,hits,selected=new Set()){
- const html=render(escapeHTML,query,inboxTerms(query),hits,list,selected,inboxPattern,matchPriority);
+ const html=render(escapeHTML,sourceLabel,storyCount,query,inboxTerms(query),hits,list,selected,inboxPattern,matchPriority);
  return parseHTML('<html><body>'+html+'</body></html>').document;
 }
 function results(query,title,paragraphs){
@@ -62,7 +63,7 @@ test('numeric highlights use the same boundaries in titles, summaries and passag
  ];
  const doc=inbox('62',list,searchInbox(list,'62'));
  assert.deepEqual([...doc.querySelectorAll('.day-divider')].map(el=>el.textContent.trim()),
-  ['标题匹配 · 2026-12-14 1 篇','正文匹配 · 今天 · 2026-12-17 1 篇']);
+  ['Headline matches · 2026-12-14 1 story','Full-text matches · Today · 2026-12-17 1 story']);
  const [first,second]=doc.querySelectorAll('article');
  assert.equal(first.querySelector('.story-title').dataset.paragraph,'p3');
  assert.deepEqual(marks(first),['62','62','62']);
@@ -94,7 +95,7 @@ test('search groups matched inbox articles by date and keeps reading targets sep
  ];
  const unmatched={id:'other',sourceName:'Desk',title:'Sports',publishedDay:'2026-12-15'};
  const doc=inbox('G20',[...list,unmatched],hits,new Set(['feed']));
- assert.deepEqual([...doc.querySelectorAll('.day-divider')].map(el=>el.textContent.trim()),['今天 · 2026-12-17 2 篇','2026-12-16 1 篇']);
+ assert.deepEqual([...doc.querySelectorAll('.day-divider')].map(el=>el.textContent.trim()),['Today · 2026-12-17 2 stories','2026-12-16 1 story']);
  const rows=[...doc.querySelectorAll('.news-row.search-hit')];
  assert.deepEqual(rows.map(row=>row.querySelector('.news-story-body .story-title').textContent),list.map(d=>d.title));
  const first=rows[0];

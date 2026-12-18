@@ -9,16 +9,15 @@ import * as briefUI from './briefing-ui.js';
 import * as projectUI from './projects-ui.js';
 import {runStories,refreshLiveRun,smartBadges,smartInboxFilters,smartReaderPanel} from './smart-ui.js';
 import {earthPage,mountEarth,destroyEarth} from './earth-page.js';
-import {getLanguage, setLanguage, initLanguage, localize, languageControl, translateUI} from './i18n.js';
+import {initLanguage, localize, translateUI, sourceLabel, uiMessage, storyCount, projectLabel} from './i18n.js';
 import {escapeHTML as e, markdown} from './citations.js';
-const tr=value=>value;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const ic=n=>`<img class="icon" src="/icons/${n}.svg" alt="" aria-hidden="true">`;
 const wordmark='<svg class="press-wordmark" aria-hidden="true" focusable="false" viewBox="0 0 496 69"><use href="#newstrack-lettering"/></svg>';
 const iconButton=(name,label,attributes)=>`<button type="button" class="icon-btn" ${attributes} aria-label="${e(label)}" title="${e(label)}">${ic(name)}</button>`;
 const displayDateFormats=new Map();
 const fmt=(s,full=false,timeZone)=>{
- if(!s)return '尚未更新';
+ if(!s)return 'Not updated yet';
  const lang=document.documentElement.lang,zone=timeZone||db.preferences?.timeZone||'Asia/Shanghai';
  const key=[lang,zone,full].join('|');
  if(!displayDateFormats.has(key))displayDateFormats.set(key,new Intl.DateTimeFormat(lang,{timeZone:zone,month:'2-digit',day:'2-digit',...(full?{hour:'2-digit',minute:'2-digit'}:{})}));
@@ -32,10 +31,10 @@ let filtersOpen=false,activeProject='',projectTab='history',reportProject='';
 let radarProjects=[],radarFilters={},refreshMapSummary;
 const projects=()=>db.smartSubscriptions||[];
 function inboxProjectSelect(){
- const group=inboxGroup.length?`<option selected value="group" title="${e(projectNames(inboxGroup))}">已选 ${inboxGroup.length} 个项目</option>`:'';
- return `<select class="project-scope" id="inbox-subscription" aria-label="项目范围">${group}${projectUI.options(projects(),subscriptionFilter)}</select>`;
+ const group=inboxGroup.length?`<option selected value="group" title="${e(projectNames(inboxGroup))}">${inboxGroup.length} projects selected</option>`:'';
+ return `<select class="project-scope" id="inbox-subscription" aria-label="Project scope">${group}${projectUI.options(projects(),subscriptionFilter)}</select>`;
 }
-function projectEditor(id){const p=projects().find(x=>x.id===id);openModal('project',projectUI.wizard(db,p),p?'编辑项目':'新建项目');$('#project-form [name=name]')?.focus();}
+function projectEditor(id){const p=projects().find(x=>x.id===id);openModal('project',projectUI.wizard(db,p),p?'Edit project':'New project');$('#project-form [name=name]')?.focus();}
 function matchesProjects(d,ids){
  return !ids.length||ids.some(id=>d.smartMatches?.[id]);
 }
@@ -68,8 +67,8 @@ function radarScope(){
  return radarProjects.length?'project:'+radarProjects[0]:'all';
 }
 function radarPage(){
- const label=radarProjects.length>1?'搜索或询问所选项目的新闻':radarProjects.length?'搜索或询问这个项目的新闻':'搜索新闻或提问';
- return earthPage({chatBar:queryBar(radarScope(),label,JSON.stringify(radarProjects)),projectIds:radarProjects,projects:projects()});
+ const label=radarProjects.length>1?'Search or ask about the selected projects':radarProjects.length?'Search or ask about this project’s news':'Search or ask about the news';
+ return earthPage({chatBar:queryBar(radarScope(),label,JSON.stringify(radarProjects)),projectIds:radarProjects,projects:projects().map(p=>({id:p.id,name:projectLabel(p)}))});
 }
 function contextProject(){return page==='report'?reportProject:page==='sources'?activeProject:subscriptionFilter;}
 function viewProject(id){activeProject=id;projectTab='history';go('sources');}
@@ -80,7 +79,7 @@ function setInboxProjects(ids){
  inboxGroup=ids.length>1?ids:[];
 }
 function projectNames(ids){
- return ids.map(id=>projects().find(p=>p.id===id)?.name||id).join(' · ');
+ return ids.map(id=>projectLabel(projects().find(p=>p.id===id))||id).join(' · ');
 }
 function inInboxProjects(d){
  return subscriptionFilter?!!d.smartMatches?.[subscriptionFilter]:matchesProjects(d,inboxGroup);
@@ -93,7 +92,7 @@ let activeChat=null,pendingChat=null,historyOpen=false;
 let modalKind='';
 let articleLoadingId='';
 let polling=false,lastJobSig='',lastReportSig='',draftChat='';const notifiedJobs=new Set();
-const MODE_NAMES={original:'原文',summary:'摘要',plain:'大白话讲',translation:'翻译全文',overview:'翻译概览',fivews:'5Ws',timeline:'时间线'};
+const MODE_NAMES={original:'Original',summary:'Summary',plain:'Plain language',translation:'Full translation',overview:'Translated overview',fivews:'5Ws',timeline:'Timeline'};
 let storageInterrupted=false;
 function showRecovery(changed){
  if(storageInterrupted)return;
@@ -109,7 +108,7 @@ async function api(path,data,signal){
  const r=await fetch('/api/'+path,request),value=await r.json();
  if(!r.ok){
   if(value.code==='STORAGE_OFFLINE'||value.code==='LIBRARY_CHANGED')showRecovery(value.code==='LIBRARY_CHANGED');
-  throw new Error(value.error||'请求失败');
+  throw new Error(uiMessage(value.error)||'Request failed');
  }
  return value;
 }
@@ -128,7 +127,7 @@ function docs(){return(db.documents||[]).filter(d=>!d.deletedAt&&!d.supersededBy
 function profileID(){return db.profiles.find(p=>p.isDefault)?.id||db.profiles[0]?.id||'';}
 function toast(message,taskId=''){
  const el=$('#toast');
- el.textContent=tr(message);el.dataset.failureTask=taskId;
+ el.textContent=uiMessage(message);el.dataset.failureTask=taskId;
  el.classList.add('show');clearTimeout(toast.timer);
  toast.timer=setTimeout(()=>el.classList.remove('show'),4500);
 }
@@ -141,7 +140,7 @@ function clearBriefingFailure(id){
 function empty(icon,title,body,action=''){return `<div class="empty"><div class="empty-icon">${ic(icon)}</div><h2 class="heading-5">${title}</h2>${body?`<p>${body}</p>`:''}${action}</div>`;}
 function warning(message){return `<div class="notice">${ic('info')}<span>${e(message)}</span></div>`;}
 
-function header(eyebrow,title,description,actions=''){if(['report','inbox'].includes(page))return `<h1 class="sr-only">${page==='report'?'简报':'新闻收件箱'}</h1><div class="page-actions"><div class="actions">${actions}</div></div>`;const labels={report:['DAILY','今日简报'],inbox:['INBOX','新闻收件箱'],sources:['SOURCES','新闻来源'],settings:['SETTINGS','设置']};const [edition,name]=labels[page]||[eyebrow,title];return `<div class="page-heading"><div class="section-masthead"><span class="edition-word">${edition}</span><h1 class="heading-1">${tr(name)}</h1></div><div class="edition-bottom"><p class="body-6 muted">${description}</p><div class="actions">${actions}</div></div></div>`;}
+function header(eyebrow,title,description,actions=''){if(['report','inbox'].includes(page))return `<h1 class="sr-only">${page==='report'?'Briefing':'News inbox'}</h1><div class="page-actions"><div class="actions">${actions}</div></div>`;const labels={report:['DAILY','Daily brief'],inbox:['INBOX','News inbox'],sources:['SOURCES','News sources'],settings:['SETTINGS','Settings']};const [edition,name]=labels[page]||[eyebrow,title];return `<div class="page-heading"><div class="section-masthead"><span class="edition-word">${edition}</span><h1 class="heading-1">${name}</h1></div><div class="edition-bottom"><p class="body-6 muted">${description}</p><div class="actions">${actions}</div></div></div>`;}
 function setOutcomeExpanded(button,expanded){
  document.getElementById(button.getAttribute('aria-controls')).hidden=!expanded;
  button.setAttribute('aria-expanded',String(expanded));
@@ -150,7 +149,7 @@ let inboxHeaderObserver;
 function queryBar(scope, label, key=scope){
  return `<form class="context-query" data-query-scope="${e(scope)}" data-query-key="${e(key)}" role="search" aria-label="${e(label)}">
   ${ic('chat-circle-dots')}<input name="question" type="text" autocomplete="off" enterkeyhint="send" aria-label="${e(label)}" placeholder="${e(label)}">
-  <button type="submit" aria-label="打开对话" title="打开对话">${ic('arrow-right')}</button></form>`;
+  <button type="submit" aria-label="Open chat" title="Open chat">${ic('arrow-right')}</button></form>`;
 }
 function preserveQuery(root){
  const form=root.querySelector('[data-query-scope]');
@@ -183,7 +182,7 @@ function render(){
  const openOutcomes=new Set($$('[data-outcome][aria-expanded="true"]').map(b=>b.getAttribute('aria-controls')));
  const expandedMatches=new Set($$('.search-matches details[open]').map(el=>el.dataset.matchesFor));
  const unread=docs().filter(d=>!d.read).length;
- $('#app').innerHTML=`<div class="app-shell"><header class="press-header"><a class="press-brand" href="/" aria-label="Newstrack 首页">${wordmark}</a><div class="lamp-anchor"><button class="model-lamp" aria-label="模型动态" aria-expanded="false" aria-controls="model-status"><span aria-hidden="true"></span></button><section id="model-status" class="model-popover" hidden aria-label="模型动态"><div data-model-rows data-content></div><button class="text-btn" data-go="models">模型设置</button></section></div><nav class="press-nav" aria-label="主导航">${[['earth','新闻地图',''],['report','简报',''],['inbox','收件箱',unread],['sources','项目','']].map(([id,label,count])=>`<button class="press-nav-link ${(page===id)?'active':''}" data-go="${id}" ${(page===id)?'aria-current="page"':''}>${tr(label)}${count!==''?`<small title="未读">${count}</small>`:''}</button>`).join('')}<button type="button" class="press-nav-link" data-action="resume-chat" aria-haspopup="dialog" aria-controls="chat">Chat</button></nav><div class="press-tools">${languageControl()}<button class="icon-btn ${page==='settings'?'selected':''}" data-go="settings" aria-label="设置">${ic('gear-six')}</button></div></header><div class="workspace"><main id="main" class="main page-${page}">${page==='earth'?radarPage():page==='report'?reportPage():page==='sources'?projectUI.workspace(db,{id:activeProject,tab:projectTab}):page==='settings'?settingsPage():inboxPage()}</main></div></div>`;
+ $('#app').innerHTML=`<div class="app-shell"><header class="press-header"><a class="press-brand" href="/" aria-label="Newstrack home">${wordmark}</a><div class="lamp-anchor"><button class="model-lamp" aria-label="Model activity" aria-expanded="false" aria-controls="model-status"><span aria-hidden="true"></span></button><section id="model-status" class="model-popover" hidden aria-label="Model activity"><div data-model-rows data-content></div><button class="text-btn" data-go="models">Model settings</button></section></div><nav class="press-nav" aria-label="Main navigation">${[['earth','News map',''],['report','Briefing',''],['inbox','Inbox',unread],['sources','Projects','']].map(([id,label,count])=>`<button class="press-nav-link ${(page===id)?'active':''}" data-go="${id}" ${(page===id)?'aria-current="page"':''}>${label}${count!==''?`<small title="Unread">${count}</small>`:''}</button>`).join('')}<button type="button" class="press-nav-link" data-action="resume-chat" aria-haspopup="dialog" aria-controls="chat">Chat</button></nav><div class="press-tools"><button class="icon-btn ${page==='settings'?'selected':''}" data-go="settings" aria-label="Settings">${ic('gear-six')}</button></div></header><div class="workspace"><main id="main" class="main page-${page}">${page==='earth'?radarPage():page==='report'?reportPage():page==='sources'?projectUI.workspace(db,{id:activeProject,tab:projectTab}):page==='settings'?settingsPage():inboxPage()}</main></div></div>`;
  for(const b of $$('[data-outcome]'))if(openOutcomes.has(b.getAttribute('aria-controls')))setOutcomeExpanded(b,true);
  if(expandedMatches.size)for(const el of $$('.search-matches details'))if(expandedMatches.has(el.dataset.matchesFor))el.open=true;
  if(page==='inbox')syncSelectAll();
@@ -279,8 +278,8 @@ document.addEventListener('pointerdown',event=>{
 function paintModelLamp(){
  updateChatProgress();
  const lamp=$('.model-lamp');if(!lamp)return;
- const activities=db.modelActivities||[],english=document.documentElement.lang.startsWith('en');
- const labels=english?{busy:'Working',connected:'Idle',offline:'Disconnected',checking:'Checking connection',unconfigured:'Not configured'}:{busy:'工作中',connected:'空闲',offline:'未连接',checking:'正在检查连接',unconfigured:'未配置'};
+ const activities=db.modelActivities||[];
+ const labels={busy:'Working',connected:'Idle',offline:'Disconnected',checking:'Checking connection',unconfigured:'Not configured'};
  const states=[],rows=[];
  for(const role of ['llm','jev']){
   const tasks=activities.filter(task=>task.role===role);
@@ -290,10 +289,10 @@ function paintModelLamp(){
   else state=db.jevStatus?.state==='busy'?'checking':db.jevStatus?.state||'unconfigured';
   states.push(state);
   const badge=document.querySelector('[data-slot-status="'+role.toUpperCase()+'"]');
-  if(badge){badge.dataset.state=state;badge.textContent=state==='connected'?(english?'Connected':'已连接'):labels[state];}
+  if(badge){badge.dataset.state=state;badge.textContent=state==='connected'?'Connected':labels[state];}
   const items=tasks.map(task=>{
-   const stage=translateUI(task.stage),mode=task.mode?translateUI(MODE_NAMES[task.mode]):'';
-   const subject=[task.title,task.context].filter(Boolean).join(' · ')||(task.count?translateUI(task.count+' 篇新闻'):'');
+   const stage=uiMessage(task.stage,'Working'),mode=MODE_NAMES[task.mode]||'';
+   const subject=[task.title,task.context].filter(Boolean).join(' · ')||(task.count?storyCount(task.count):'');
    return `<li><b>${e([mode,stage].filter(Boolean).join(' · '))}</b>${subject?`<span>${e(subject)}</span>`:''}</li>`;
   }).join('');
   rows.push(`<div class="model-activity-row"><div><strong>${role.toUpperCase()}</strong><span>${e(labels[state])}</span></div>${items?`<ul>${items}</ul>`:''}</div>`);
@@ -302,19 +301,8 @@ function paintModelLamp(){
  const content=$('[data-model-rows]'),html=rows.join('');
  if(content.innerHTML!==html)content.innerHTML=html;
 }
-window.addEventListener('ui-language-change',()=>{
- for(const label of $$('[data-brief-month]'))label.textContent=briefingMonth(label.dataset.briefMonth);
- if(page==='report'&&activeBriefing)render();
- if($('#modal').open&&modalKind==='templates')templateManager();
- if($('#modal').open&&modalKind==='briefing')$('#briefing-form')?.dispatchEvent(new Event('change'));
- refreshBriefingClock();paintModelLamp();
- if(!$('#chat').open||!activeChat)return;
- const steps=$('[data-chat-steps]');if(steps&&chatProgress)steps.innerHTML=progressSteps(chatProgress);
- if(historyOpen){renderChat();return;}
- const field=$('#chat-scope');
- for(const option of field.options)option.textContent=translateUI(chatScopeName(option.value));
-});
-function templateTitle(t){return t.name;}
+
+function templateTitle(t){return t.builtIn?t.english||translateUI(t.name):t.name;}
 function briefingTasks(){
  const tasks=[...(db.briefingTasks||[])],legacy=new Map();
  for(const t of db.templates.filter(t=>t.schedule?.enabled)){
@@ -323,7 +311,7 @@ function briefingTasks(){
  }
  for(const r of db.reports.filter(r=>!r.taskId)){
   const id=editionTaskId(r);
-  if(!legacy.has(id))legacy.set(id,{id,name:[r.projectName,r.templateName].filter(Boolean).join(' · '),templateId:r.templateId,projectId:r.projectId,projectDeleted:!!r.projectId&&!projects().some(p=>p.id===r.projectId),legacy:true});
+  if(!legacy.has(id))legacy.set(id,{id,name:[r.projectName,translateUI(r.templateName)].filter(Boolean).join(' · '),templateId:r.templateId,projectId:r.projectId,projectDeleted:!!r.projectId&&!projects().some(p=>p.id===r.projectId),legacy:true});
  }
  return tasks.concat([...legacy.values()].map(t=>({...t,name:db.legacyBriefingNames?.[t.id]||t.name})));
 }
@@ -372,20 +360,20 @@ function scheduleFields(task,fullId,tracking){
  const deltaId=task?.deltaTemplateId||briefUI.recommendedDelta(db.templates,fullId);
  return `<fieldset data-repeat-fields ${tracking?'':'hidden disabled'}>
  ${briefUI.deltaTemplateField(db.templates,deltaId)}
- <label class="field">执行时间<input type="time" required name="time" value="${e(task?.schedule?.time||'08:00')}"></label>
+ <label class="field">Run at<input type="time" required name="time" value="${e(task?.schedule?.time||'08:00')}"></label>
  ${systemTimeZoneField()}
- ${task?.schedule?.frequency==='weekdays'?'<label class="field">频率<select name="frequency"><option value="weekdays">工作日</option><option value="daily">每天</option></select></label>':''}
+ ${task?.schedule?.frequency==='weekdays'?'<label class="field">Frequency<select name="frequency"><option value="weekdays">Weekdays</option><option value="daily">Daily</option></select></label>':''}
  <p class="caption-5 muted" aria-live="polite" data-next-run></p></fieldset>`;
 }
 function briefingProjectPicker(selected){
  const picked=new Set(selected),list=projects(),names=new Set(),duplicates=new Set();
  for(const p of list){if(names.has(p.name))duplicates.add(p.name);names.add(p.name);}
- return `<div class="field"><span id="brief-project-label">项目（可多选）</span>
+ return `<div class="field"><span id="brief-project-label">Projects (select one or more)</span>
  <details class="brief-project-picker">
  <summary aria-labelledby="brief-project-label brief-project-value brief-project-count"><span id="brief-project-value" aria-live="polite"></span><small id="brief-project-count"></small>${ic('caret-down')}</summary>
  <div class="brief-project-options" role="group" aria-labelledby="brief-project-label">
- <label><input type="checkbox" data-all-projects ${selected?.length===0?'checked':''}>全部项目</label>
- ${list.map(p=>`<label><input type="checkbox" name="projectIds" value="${e(p.id)}" ${picked.has(p.id)?'checked':''}><span data-content>${e(p.name)}</span>${duplicates.has(p.name)&&p.createdAt?`<small>${e(fmt(p.createdAt,true))}</small>`:''}</label>`).join('')}
+ <label><input type="checkbox" data-all-projects ${selected?.length===0?'checked':''}>All projects</label>
+ ${list.map(p=>`<label><input type="checkbox" name="projectIds" value="${e(p.id)}" ${picked.has(p.id)?'checked':''}><span data-content>${e(projectLabel(p))}</span>${duplicates.has(p.name)&&p.createdAt?`<small>${e(fmt(p.createdAt,true))}</small>`:''}</label>`).join('')}
  </div></details></div>`;
 }
 // [] explicitly includes all projects. Clearing the last check must never widen the scope.
@@ -403,7 +391,7 @@ function bindBriefingProjects(form){
   const selected=inputs.slice(1).filter(input=>input.checked);
   const label=picker.querySelector('#brief-project-value');
   label.toggleAttribute('data-content',selected.length>0);
-  label.textContent=selected.length?selected.map(input=>input.nextElementSibling.textContent).join('、'):all.checked?'全部项目':'请选择项目';
+  label.textContent=selected.length?selected.map(input=>input.nextElementSibling.textContent).join(', '):all.checked?'All projects':'Select a project';
   picker.querySelector('#brief-project-count').textContent=selected.length>1?'('+selected.length+')':'';
   localize(picker);
   form.querySelector('[type=submit]').disabled=!all.checked&&!selected.length;
@@ -426,10 +414,10 @@ function bindBriefingProjects(form){
  dialog.addEventListener('close',()=>controller.abort(),{once:true});
 }
 function formFooter(label,back='close-modal'){
- return `<p class="form-error" role="alert"></p><footer class="dialog-footer"><button class="btn secondary" type="button" data-action="${back}">取消</button><button type="submit" class="btn primary">${label}</button></footer>`;
+ return `<p class="form-error" role="alert"></p><footer class="dialog-footer"><button class="btn secondary" type="button" data-action="${back}">Cancel</button><button type="submit" class="btn primary">${label}</button></footer>`;
 }
 function fullFields(settings,fixed){
- return `<div class="brief-form-pair"><label class="field">完整总结模板<select name="templateId" required>${briefUI.templateOptions(db.templates,'full',settings.templateId)}</select></label>
+ return `<div class="brief-form-pair"><label class="field">Full briefing template<select name="templateId" required>${briefUI.templateOptions(db.templates,'full',settings.templateId)}</select></label>
  ${fixed?'':briefUI.rangeField(settings.days)}</div>${fixed?'':briefUI.customDates(settings)}`;
 }
 function showBriefingForm(task=null,ids=task?.documentIds||[],draft=null,start=false){
@@ -437,20 +425,20 @@ function showBriefingForm(task=null,ids=task?.documentIds||[],draft=null,start=f
  const projectIds=editing?briefingProjectIds(task):draft?draft.projectIds:projectId?[projectId]:[];
  const fixed=!!ids.length,tracking=start||!!task?.schedule;
  const fullId=task?.templateId||'summary',name=task?.name||'';
- const scopePicker=(!fixed||start)?briefingProjectPicker(projectIds):`<p class="caption-5"><span>已选报道</span> · ${ids.length}</p>`;
+ const scopePicker=(!fixed||start)?briefingProjectPicker(projectIds):`<p class="caption-5"><span>Selected stories</span> · ${ids.length}</p>`;
  const type=tracking?briefUI.trackingState(task):'off';
- const title=start?'开启持续追踪':!editing?'新建简报':tracking?'追踪设置':'任务设置';
+ const title=start?'Start tracking':!editing?'New briefing':tracking?'Tracking settings':'Task settings';
  openModal('briefing',`<form id="briefing-form" class="brief-form" data-task="${e(task?.id||'')}" data-start="${start}">
- ${start?'<p class="brief-form-note">先生成最新完整总结，再按计划生成增量总结。</p>':''}
- ${fixed&&start?'<p class="brief-form-note">持续追踪将使用所选项目的新闻，不再限于原先勾选的报道。</p>':''}
+ ${start?'<p class="brief-form-note">Generate a full briefing now, then add updates on schedule.</p>':''}
+ ${fixed&&start?'<p class="brief-form-note">Tracking will cover all stories in the selected projects, including any new arrivals.</p>':''}
  ${scopePicker}
- ${start?'':`<label class="field">任务名称<input name="name" required maxlength="150" value="${e(name)}"></label>
- <label class="field"><span>关注方向（选填）</span><textarea name="focus" rows="2" maxlength="3000" placeholder="例如，关注各国气候政策、减排承诺和立场变化">${e(task?.focus||'')}</textarea></label>`}
+ ${start?'':`<label class="field">Task name<input name="name" required maxlength="150" value="${e(name)}"></label>
+ <label class="field"><span>Focus (optional)</span><textarea name="focus" rows="2" maxlength="3000" placeholder="For example, compare national climate policies, emissions pledges and changes in position">${e(task?.focus||'')}</textarea></label>`}
  ${fullFields(task||{templateId:fullId},fixed&&!start)}
- ${editing?'<p class="brief-form-note" data-rebuild hidden>关注方向或项目已更改，保存后将生成新的完整总结。</p>':''}
- ${!editing&&!fixed?`<label class="brief-tracking-choice check-label"><input type="checkbox" name="recurring">持续追踪</label>`:''}
+ ${editing?'<p class="brief-form-note" data-rebuild hidden>Your focus or projects changed. Saving will generate a new full briefing.</p>':''}
+ ${!editing&&!fixed?`<label class="brief-tracking-choice check-label"><input type="checkbox" name="recurring">Ongoing tracking</label>`:''}
  ${tracking||(!editing&&!fixed)?scheduleFields(task,fullId,tracking):''}
- ${formFooter(start?'开启并生成':editing?'保存':'生成完整总结')}</form>`,title);
+ ${formFooter(start?'Start and generate':editing?'Save':'Generate full briefing')}</form>`,title);
  const form=$('#briefing-form');form.briefingDocIds=ids;form.dataset.autoName=name;
  if(form.querySelector('.brief-project-picker'))bindBriefingProjects(form);
  if(!editing)form.dataset.request=crypto.randomUUID();
@@ -466,7 +454,7 @@ function showBriefingForm(task=null,ids=task?.documentIds||[],draft=null,start=f
    const names=[...form.querySelectorAll('[name=projectIds]:checked')].map(input=>input.nextElementSibling.textContent);
    const projectName=names.slice(0,2).join(' + ')+(names.length>2?' + '+(names.length-2):'');
    const template=db.templates.find(t=>t.id===f.templateId.value);
-   const templateName=template?.builtIn?translateUI(template.name):template?.name;
+   const templateName=template&&templateTitle(template);
    form.dataset.autoName=[projectName||templateName,f.days?f.days.selectedOptions[0].textContent:''].filter(Boolean).join(' · ').slice(0,150);
    f.name.value=form.dataset.autoName;
   }
@@ -475,7 +463,7 @@ function showBriefingForm(task=null,ids=task?.documentIds||[],draft=null,start=f
    const changed=(f.focus.value.trim()!==(task.focus||''))||type==='active'&&picked&&(picked.length!==projectIds.length||picked.some(id=>!projectIds.includes(id)));
    form.querySelector('[data-rebuild]').hidden=!changed;
   }
-  const key=enabled&&[getLanguage(),f.time.value,f.timeZone.value,f.frequency?.value].join('/');
+  const key=enabled&&[f.time.value,f.timeZone.value,f.frequency?.value].join('/');
   if(enabled&&key!==previewKey){
    previewKey=key;
    const when=form.querySelector('[data-next-run]');
@@ -483,10 +471,10 @@ function showBriefingForm(task=null,ids=task?.documentIds||[],draft=null,start=f
    if(!start&&['paused','ended'].includes(type))when.textContent=briefUI.trackingLabel(task);
    else if(f.time.value&&f.time.validity.valid&&f.timeZone.value){
     const next=nextBriefingAt({frequency:f.frequency?.value||'daily',time:f.time.value,timeZone:f.timeZone.value});
-    when.textContent=translateUI('下次生成')+' · '+briefingDate(next,f.timeZone.value);
+    when.textContent='Next run'+' · '+briefingDate(next,f.timeZone.value);
    }
   }
-  if(!editing)form.querySelector('[type=submit]').textContent=enabled?'开启并生成':'生成完整总结';
+  if(!editing)form.querySelector('[type=submit]').textContent=enabled?'Start and generate':'Generate full briefing';
  };
  localize(form);refresh();form.addEventListener('input',refresh);form.addEventListener('change',refresh);
 }
@@ -495,20 +483,20 @@ function showRegeneration(task,report){
  if(delta&&!report)return;
  const fixed=!!task.documentIds?.length;
  const templateId=delta?report.templateId:db.templates.some(t=>t.id===report?.templateId&&briefUI.kindOf(t)==='full')?report.templateId:task.templateId;
- const content=delta?`<p class="brief-form-note" data-content>${e(report.date)} · <span data-ui>沿用该日材料和当时已有的事实</span></p>
-  <label class="field">增量总结模板<select name="templateId" required>${briefUI.templateOptions(db.templates,'delta',templateId,report)}</select></label>`:
+ const content=delta?`<p class="brief-form-note" data-content>${e(report.date)} · <span data-ui>Uses that day’s stories and the facts known at the time</span></p>
+  <label class="field">Incremental briefing template<select name="templateId" required>${briefUI.templateOptions(db.templates,'delta',templateId,report)}</select></label>`:
   fullFields({...task,templateId},fixed);
  openModal('regenerate',`<form id="brief-regenerate" class="brief-form" data-task="${e(task.id)}" data-kind="${activeKind}" data-edition="${e(report?.id||'')}" data-date="${e(report?.date||'')}">
-  ${content}<p class="brief-form-note">仅生成新版本，保留原有版本和任务设置。</p>${formFooter('重新生成')}</form>`,
-  delta?'重新生成增量总结':'重新生成完整总结');
+  ${content}<p class="brief-form-note">Creates a new edition and keeps previous editions and task settings.</p>${formFooter('Regenerate')}</form>`,
+  delta?'Regenerate update':'Regenerate full briefing');
  const form=$('#brief-regenerate');
  briefUI.updateRange(form);form.addEventListener('change',()=>briefUI.updateRange(form));
 }
 function confirmTracking(task,action){
  const [label,note]={
-  pause:['暂停追踪','暂停后不会自动生成增量总结，已保存的总结和设置会保留。'],
-  resume:['恢复追踪','先生成最新完整总结，再恢复每日追踪。暂停期间不会逐日补报。'],
-  end:['结束追踪','结束后将停止自动生成，仍可查看全部历史总结。']
+  pause:['Pause tracking','Pause automatic updates and keep all saved briefings and settings.'],
+  resume:['Resume tracking','Generate a full briefing and resume daily updates. Days skipped while paused will not be backfilled.'],
+  end:['End tracking','Stop automatic updates and keep all previous briefings available.']
  }[action];
  openModal('tracking',`<form id="brief-tracking-form" class="brief-form" data-task="${e(task.id)}" data-command="${action}">
   <strong data-content>${e(task.name)}</strong><p>${note}</p>${formFooter(label)}</form>`,label);
@@ -586,7 +574,7 @@ function reportSections(report){
   const numbers=new Set([...section.matchAll(/\[(\d+)\]/g)].map(m=>Number(m[1])));
   const sources=new Map();
   for(const c of report.citations||[])if(numbers.has(c.number)&&!sources.has(c.docId))sources.set(c.docId,c);
-  const trail=citationsOn&&sources.size?`<details class="brief-sources"><summary><span>来源</span> · ${sources.size}</summary>${[...sources.values()].map(c=>`<button class="text-btn" data-open="${e(c.docId)}" data-paragraph="${e(c.paragraphId)}"><span data-content>${e([...new Set([...(c.projects||[]),c.sourceName].filter(Boolean))].join(' · '))} — ${e(c.title)}</span></button>`).join('')}</details>`:'';
+  const trail=citationsOn&&sources.size?`<details class="brief-sources"><summary><span>Sources</span> · ${sources.size}</summary>${[...sources.values()].map(c=>`<button class="text-btn" data-open="${e(c.docId)}" data-paragraph="${e(c.paragraphId)}"><span data-content>${e([...new Set([...(c.projects||[]),sourceLabel(c.sourceName,c.url)].filter(Boolean))].join(' · '))} — ${e(c.title)}</span></button>`).join('')}</details>`:'';
   return `<section class="brief-section">${markdown(section,report.citations,citationsOn,{briefing:true})}${trail}</section>`;
  }).join('');
 }
@@ -639,10 +627,9 @@ function mountBriefingContents(reading,position){
 function storyCoverage(counts){
  if(!counts)return '';
  const {total,ready,pending,failed,matched}=counts;
- const labels=getLanguage()==='en'
-  ?[`Stories in scope ${total}`,`Available ${ready}`,`Pending ${pending}`,`Failed ${failed}`]
-  :[`范围内 ${total} 篇`,`正文可用 ${ready}`,`待补全 ${pending}`,`获取失败 ${failed}`];
- if(Number.isFinite(matched))labels.push(getLanguage()==='en'?'Matched focus '+matched:'符合关注方向 '+matched);
+ const labels=[`Stories in scope ${total}`,`Available ${ready}`,`Pending ${pending}`,`Failed ${failed}`];
+
+ if(Number.isFinite(matched))labels.push('Matched focus '+matched);
  return labels.map((label,i)=>{
   if((i===2&&!pending)||(i===3&&!failed))return '';
   return `<span${i===3?' class="coverage-failed"':''}>${e(label)}</span>`;
@@ -656,45 +643,41 @@ function briefingStages(job){
  stages.push('review');
  if(job.phase==='compare'||job.reportKind==='delta')stages.push('compare');
  stages.push('write','verify');
- const labels=getLanguage()==='en'
-  ?{fetch:'Fetch full text',focus:'Filter by focus',review:'Review evidence',compare:'Compare history',write:'Write briefing',verify:'Verify citations'}
-  :{fetch:'补全正文',focus:'筛选方向',review:'整理证据',compare:'比对历史',write:'撰写简报',verify:'核对引用'};
+ const labels={fetch:'Fetch full text',focus:'Filter by focus',review:'Review evidence',compare:'Compare history',write:'Write briefing',verify:'Verify citations'};
+
  const current=stages.indexOf(job.phase==='read'?'review':job.phase);
  return stages.map((key,i)=>`<span ${i===current?'aria-current="step"':i<current?'class="done"':''}>${labels[key]}</span>`).join('');
 }
 function briefingProgress(job){
  if(job.phase==='write'&&job.knowledge){
   const {cachedStories,indexedStories}=job.knowledge;
-  return getLanguage()==='en'?`Writing briefing · ${cachedStories} reused, ${indexedStories} newly indexed`:`正在撰写简报 · 复用 ${cachedStories} 篇，新整理 ${indexedStories} 篇`;
+  return `Writing briefing · ${cachedStories} reused, ${indexedStories} newly indexed`;
  }
  if(job.phase==='verify'){
-  const en=getLanguage()==='en';
-  let progress=translateUI(job.progress||'正在核对简报引用');
+  let progress=uiMessage(job.progress||'Checking briefing citations');
   if(job.verification){
    const {done,total}=job.verification;
-   progress=en?`Citation checks completed · ${done} / ${total}`:`已核对引用 ${done} / ${total} 段`;
+   progress=`Citation checks completed · ${done} / ${total}`;
   }
   if(!job.citationRetry)return progress;
   const {section,attempt,max}=job.citationRetry;
-  const retry=en
-   ?(section?`Retrying section ${section} automatically`:'Retrying automatically')
-   :(section?`第 ${section} 段自动重试`:'自动重试');
-  return `${progress} · ${retry}`+(en?` (${attempt}/${max})`:`（${attempt}/${max}）`);
+  const retry=section?`Retrying section ${section} automatically`:'Retrying automatically';
+  return `${progress} · ${retry} (${attempt}/${max})`;
  }
  if(job.phase==='review'&&job.review){
   const {checked,total,current}=job.review;
-  return getLanguage()==='en'?`Evidence checked for ${checked} of ${total} stories · Checking ${current} now`:`已核对 ${checked} / ${total} 篇报道的证据 · 正在核对 ${current} 篇`;
+  return `Evidence checked for ${checked} of ${total} stories · Checking ${current} now`;
  }
- if(!job.readingCount||job.phase!=='read')return translateUI(job.progress);
+ if(!job.readingCount||job.phase!=='read')return uiMessage(job.progress,'Preparing briefing');
  const n=job.readingCount;
- return translateUI(job.progress)+(getLanguage()==='en'?` · Reviewing ${n} now`:` · 正在处理 ${n} 篇`);
+ return uiMessage(job.progress,'Preparing briefing')+` · Reviewing ${n} now`;
 }
 function briefingTimes(job,now=Date.now()){
  const start=job.reportTiming?.startedAt??Date.parse(job.createdAt);
  const end=job.reportTiming?.estimatedEnd;
  return {
   elapsed:projectUI.duration(Math.max(0,now-start)),
-  remaining:end>now?projectUI.duration(end-now,true):translateUI(end?'重新估算中':'估算中')
+  remaining:end>now?projectUI.duration(end-now,true):end?'Recalculating…':'Estimating…'
  };
 }
 function refreshBriefingClock(){
@@ -715,54 +698,54 @@ function briefingTaskTime(task,report,job){
  const ended=job?null:report?report.createdAt:task.lastFinishedAt;
  const zone=report?.timeZone||task.timeZone;
  const stamp=(label,time,tz=zone)=>time?`<span><span>${label}</span> <time datetime="${e(time)}">${e(briefingDate(time,tz))}</time></span>`:'';
- const parts=[stamp('开始时间',started),stamp('完成时间',ended)];
- if(task.createdAt)parts.push(stamp('创建时间',task.createdAt,task.timeZone));
+ const parts=[stamp('Start time',started),stamp('Completed at',ended)];
+ if(task.createdAt)parts.push(stamp('Created at',task.createdAt,task.timeZone));
  if(started&&(job||ended)){
   const ms=(job?Date.now():Date.parse(ended))-Date.parse(started);
-  const value=ms>0&&ms<1000&&!job?'不足 1 秒':projectUI.duration(ms);
-  parts.push(`<span><span>本次耗时</span> <span ${job?'data-brief-attempt-elapsed':''}>${e(Number.isFinite(ms)&&ms>=0?value:'未记录')}</span></span>`);
+  const value=ms>0&&ms<1000&&!job?'Under 1 second':projectUI.duration(ms);
+  parts.push(`<span><span>Run duration</span> <span ${job?'data-brief-attempt-elapsed':''}>${e(Number.isFinite(ms)&&ms>=0?value:'Not recorded')}</span></span>`);
  }
- if(task.legacy&&task.nextRunAt)parts.push(stamp('下次生成',task.nextRunAt,task.timeZone));
+ if(task.legacy&&task.nextRunAt)parts.push(stamp('Next run',task.nextRunAt,task.timeZone));
  return parts.join('');
 }
 function briefingAvailability(counts){
  if(!counts?.total)return '';
- const {total,ready,pending,failed}=counts,en=getLanguage()==='en';
+ const {total,ready,pending,failed}=counts;
  const all=ready===total&&!failed&&!pending;
- const label=all?(en?`All ${total} available`:`${total} 篇全部可用`):
-  (en?`${ready}/${total} available`:`${ready}/${total} 篇可用`);
- const issue=failed?(en?`${failed} failed`:`${failed} 篇获取失败`):
-  pending?(en?`${pending} pending`:`${pending} 篇待补全`):'';
+ const label=all?`All ${total} available`:
+  `${ready}/${total} available`;
+ const issue=failed?`${failed} failed`:
+  pending?`${pending} pending`:'';
  return `<span class="brief-availability" data-content data-tone="${all?'ready':failed?'failed':'pending'}">${e(label)}${issue?' · '+e(issue):''}</span>`;
 }
 function briefingVersionMenu(task,editions,report,pending,missing){
- const status=missing?'版本不可用':pending;
+ const status=missing?'Edition unavailable':pending;
  if(!editions.length)return status?`<strong>${status}</strong>`:'';
- const en=getLanguage()==='en';
+
  const numbers=new Map(editions.map((r,i)=>[r.id,editionNumber(editions,r,i)]));
  const name=r=>{
   const source=!r.kind&&numbers.get(r.reusedEditionId);
-  if(source)return (en?'Reused #':'复用 #')+source;
+  if(source)return 'Reused #'+source;
   const template=r.templateName||'';
-  return db.templates.some(t=>t.id===r.templateId&&t.builtIn)?translateUI(template):template;
+  return db.templates.some(t=>t.id===r.templateId&&!t.builtIn)?template:translateUI(template);
  };
  const number=numbers.get(report?.id);
- const current=report?[en?'Edition '+number:'第 '+number+' 版',name(report)].filter(Boolean).join(' · '):translateUI(status);
+ const current=report?['Edition '+number,name(report)].filter(Boolean).join(' · '):status;
  function option(id,title,time,timeZone){
   const selected=id===(report?.id||'');
   return `<button type="button" id="brief-choice-${e(id||'pending')}" data-briefing-open="${e(task.id)}" data-edition="${e(id)}" ${selected?'aria-current="true"':''}>
    <span>${selected?ic('check'):''}</span>${title}${time?`<time datetime="${e(time)}">${e(fmt(time,true,timeZone||task.timeZone))}</time>`:''}</button>`;
  }
- const blocked=task.status==='paused'?'请先继续或停止当前简报':pending||task.status==='running'?'简报正在生成，请稍后再试':'';
+ const blocked=task.status==='paused'?'Resume or stop this briefing first.':pending||task.status==='running'?'This briefing is being generated. Try again when it is ready.':'';
  const rows=editions.map(r=>{
-  const n=numbers.get(r.id),label=`删除第 ${n} 版`;
+  const n=numbers.get(r.id),label=`Delete edition ${n}`;
   return `<div class="brief-version-row">
    ${option(r.id,`<span data-content><b>#${n}</b> ${e(name(r))}</span>`,r.createdAt,r.timeZone)}
    <button type="button" id="brief-remove-${e(r.id)}" data-delete-edition="${e(r.id)}" aria-label="${e(label)}" title="${e(blocked||label)}" ${blocked?'disabled':''}>${ic('trash')}</button>
   </div>`;
  });
  return `<details class="brief-version" id="brief-edition">
-  <summary id="brief-version-trigger"><span class="sr-only">选择版本</span><span data-content>${e(current)}</span>${ic('caret-down')}</summary>
+  <summary id="brief-version-trigger"><span class="sr-only">Choose edition</span><span data-content>${e(current)}</span>${ic('caret-down')}</summary>
   <div class="brief-version-menu">
    ${pending?option('',`<span>${pending}</span>`):''}${rows.join('')}
   </div>
@@ -779,15 +762,15 @@ function briefingToolbar(task,view,job,pending,missing){
  const panel='brief-stats-'+e(report?.id||job?.id||task.id);
  const stamp=report?.createdAt;
  const displayTime=stamp&&fmt(stamp,true,report.timeZone||task.timeZone);
- const generated=stamp?`<time data-content datetime="${e(stamp)}">${e(getLanguage()==='en'?'Generated '+displayTime:displayTime+' 生成')}</time>`:'';
- const next=task.legacy&&!report&&!pending&&!missing&&task.nextRunAt?`<span><span>下次生成</span> ${e(briefingDate(task.nextRunAt,task.timeZone))}</span>`:'';
+ const generated=stamp?`<time data-content datetime="${e(stamp)}">${e('Generated '+displayTime)}</time>`:'';
+ const next=task.legacy&&!report&&!pending&&!missing&&task.nextRunAt?`<span><span>Next run</span> ${e(briefingDate(task.nextRunAt,task.timeZone))}</span>`:'';
  const tabs=!task.legacy&&(briefUI.trackingState(task)!=='off'||view.days.length)?
-  `<div class="brief-tabs" role="group" aria-label="总结类型"><button id="brief-full" data-brief-kind="full" aria-pressed="${view.kind==='full'}">完整总结</button><button id="brief-delta" data-brief-kind="delta" aria-pressed="${view.kind==='delta'}">增量总结</button></div>`:'';
+  `<div class="brief-tabs" role="group" aria-label="Briefing type"><button id="brief-full" data-brief-kind="full" aria-pressed="${view.kind==='full'}">Full briefing</button><button id="brief-delta" data-brief-kind="delta" aria-pressed="${view.kind==='delta'}">Updates</button></div>`:'';
  if(!tabs&&!picker&&!next&&!timing&&!coverage)return '';
  return `<div class="report-toolbar">
    ${tabs}${view.kind==='delta'?briefUI.dayPicker(view):''}${picker}${generated}${next}
    ${timing||coverage?`<button type="button" id="brief-details-trigger" data-outcome aria-expanded="false" aria-controls="${panel}">
-    ${briefingAvailability(counts)}<span>生成详情</span>${ic('caret-down')}</button>`:''}
+    ${briefingAvailability(counts)}<span>Generation details</span>${ic('caret-down')}</button>`:''}
   </div>
   <div class="brief-generation-details" id="${panel}" hidden>
    <div class="brief-times">${timing}</div>
@@ -795,24 +778,24 @@ function briefingToolbar(task,view,job,pending,missing){
   </div>`;
 }
 function briefingError(task,canRetry){
- const message=task.error==='The operation was aborted due to timeout'?'模型响应超时，简报生成中断。':task.error;
+ const message=task.error==='The operation was aborted due to timeout'?'The model timed out while generating this briefing.':uiMessage(task.error);
  const day=task.pendingRun?.kind==='delta'?task.pendingRun.date:'';
- const subject=day?`<strong><span>增量总结</span> ${e(day)}</strong> · `:'';
- return `<div class="notice briefing-error" role="alert">${ic('info')}<span>${subject}<span>${e(message)}</span></span>${canRetry?'<button type="button" class="btn secondary" data-action="retry-briefing">重试</button>':''}</div>`;
+ const subject=day?`<strong><span>Updates</span> ${e(day)}</strong> · `:'';
+ return `<div class="notice briefing-error" role="alert">${ic('info')}<span>${subject}<span>${e(message)}</span></span>${canRetry?'<button type="button" class="btn secondary" data-action="retry-briefing">Retry</button>':''}</div>`;
 }
 function briefingActions(task,job,report){
  const paused=task.status==='paused';
  if(!job&&!paused){
   if(activeKind==='delta'&&!report)return '';
-  return `<button class="btn primary" data-action="run-briefing" ${task.status==='running'?'disabled':''}>${task.status==='stopped'||report?'重新生成':'立即生成'}</button>`;
+  return `<button class="btn primary" data-action="run-briefing" ${task.status==='running'?'disabled':''}>${task.status==='stopped'||report?'Regenerate':'Generate now'}</button>`;
  }
  const jobId=e(job?.id||task.pauseInfo?.jobId);
  return `<div class="brief-run-controls">
- ${task.legacy?'':`<button class="btn primary" data-action="control-briefing" data-command="${paused?'resume':'pause'}" data-run="${jobId}"><span class="brief-${paused?'play':'pause'}" aria-hidden="true"></span><span>${paused?'继续生成':'暂停生成'}</span></button>`}
- <button class="btn secondary danger" data-action="control-briefing" data-command="stop" data-run="${jobId}"><span class="brief-stop" aria-hidden="true"></span><span>停止</span></button></div>`;
+ ${task.legacy?'':`<button class="btn primary" data-action="control-briefing" data-command="${paused?'resume':'pause'}" data-run="${jobId}"><span class="brief-${paused?'play':'pause'}" aria-hidden="true"></span><span>${paused?'Resume':'Pause'}</span></button>`}
+ <button class="btn secondary danger" data-action="control-briefing" data-command="stop" data-run="${jobId}"><span class="brief-stop" aria-hidden="true"></span><span>Stop</span></button></div>`;
 }
 function deleteBriefingButton(task){
- return `<button type="button" class="icon-btn brief-delete" data-delete-briefing="${e(task.id)}" title="删除简报任务" aria-label="${e(translateUI('删除简报任务'))} ${e(task.name)}">${ic('trash')}</button>`;
+ return `<button type="button" class="icon-btn brief-delete" data-delete-briefing="${e(task.id)}" title="Delete briefing task" aria-label="Delete briefing task ${e(task.name)}">${ic('trash')}</button>`;
 }
 const dismissedStops=new Map();
 function stoppedNotice(task){
@@ -821,22 +804,22 @@ function stoppedNotice(task){
  const key='newstrack-dismissed-stop:'+task.id;
  if(dismissedStops.get(key)===run)return '';
  try{if(localStorage.getItem(key)===run)return '';}catch{}
- return `<div class="notice brief-stopped" role="status"><span>本轮生成已停止</span>${iconButton('x','关闭停止提示',`data-action="dismiss-stop" data-storage="${e(key)}" data-attempt="${e(run)}"`)}</div>`;
+ return `<div class="notice brief-stopped" role="status"><span>Generation stopped for this run.</span>${iconButton('x','Dismiss stopped notification',`data-action="dismiss-stop" data-storage="${e(key)}" data-attempt="${e(run)}"`)}</div>`;
 }
 let oldestBriefingFirst=false;
 function briefingMonth(day){
  // The day is already in the display time zone. Don't shift it again when formatting the month.
  const year=day.slice(0,4)===today().slice(0,4)?undefined:'numeric';
- return new Intl.DateTimeFormat(getLanguage()==='en'?'en':'zh-CN',{timeZone:'UTC',month:'short',year}).format(new Date(day));
+ return new Intl.DateTimeFormat('en',{timeZone:'UTC',month:'short',year}).format(new Date(day));
 }
 function briefingListRow({task,last,stamp},time,expanded){
  const template=db.templates.find(t=>t.id===(last?.templateId||task.templateId));
- const kind=last?.templateName||(template?templateTitle(template):'');
- const status=task.projectDeleted?'关联项目已删除':
-  ({running:'正在生成',paused:'已暂停',stopped:'已停止',failed:'生成失败',interrupted:'已中断'})[task.status]||
-  (task.error?'生成失败':task.legacy?'历史简报':briefUI.trackingState(task)!=='off'||last?briefUI.trackingLabel(task):'等待生成');
+ const kind=translateUI(last?.templateName)||(template?templateTitle(template):'');
+ const status=task.projectDeleted?'Linked project deleted':
+  ({running:'Generating',paused:'Paused',stopped:'Stopped',failed:'Generation failed',interrupted:'Interrupted'})[task.status]||
+  (task.error?'Generation failed':task.legacy?'Archived briefings':briefUI.trackingState(task)!=='off'||last?briefUI.trackingLabel(task):'Ready to generate');
  const id=e(task.id);
- const label=stamp===last?.createdAt?'完成时间':stamp===task.lastStartedAt?'开始时间':'创建时间';
+ const label=stamp===last?.createdAt?'Completed at':stamp===task.lastStartedAt?'Start time':'Created at';
  return `<li>
   <button type="button" data-briefing-open="${id}">
    <span class="brief-list-title" data-content><strong id="brief-name-${id}">${e(task.name)}</strong>
@@ -848,9 +831,9 @@ function briefingListRow({task,last,stamp},time,expanded){
    </span>
   </button>
   <details class="brief-list-more" name="brief-list-menu" data-task="${id}" ${expanded?'open':''}>
-   <summary aria-label="更多操作" aria-describedby="brief-name-${id}" title="更多操作">${ic('dots-three')}</summary>
-   <div><button type="button" data-action="rename-briefing" data-task="${id}">${ic('pencil-simple')}修改名称</button>
-   <button type="button" data-delete-briefing="${id}">${ic('trash')}删除简报任务</button></div>
+   <summary aria-label="More actions" aria-describedby="brief-name-${id}" title="More actions">${ic('dots-three')}</summary>
+   <div><button type="button" data-action="rename-briefing" data-task="${id}">${ic('pencil-simple')}Rename</button>
+   <button type="button" data-delete-briefing="${id}">${ic('trash')}Delete briefing task</button></div>
   </details>
  </li>`;
 }
@@ -878,82 +861,82 @@ function briefingList(tasks){
   groups.get(date).push(briefingListRow(row,`${hour}:${minute}`,openTask===row.task.id));
  }
  const sections=[...groups].map(([date,items])=>`<section class="brief-list-day">
-   <h2>${date?`<time datetime="${date}"><span>${date.slice(-2)}</span><small data-brief-month="${date}">${briefingMonth(date)}</small></time>`:'未记录'}</h2>
+   <h2>${date?`<time datetime="${date}"><span>${date.slice(-2)}</span><small data-brief-month="${date}">${briefingMonth(date)}</small></time>`:'Not recorded'}</h2>
    <ul class="brief-task-list">${items.join('')}</ul>
   </section>`).join('');
- const sort=rows.length>1?`<button type="button" class="brief-list-sort" data-action="sort-briefings">${oldestBriefingFirst?'最早生成':'最近生成'}${ic(oldestBriefingFirst?'arrow-up':'arrow-down')}</button>`:'';
- return `<h1 class="sr-only">简报任务</h1>
-  <div class="actions end brief-list-actions">${sort}<div class="actions brief-list-tools"><button class="btn small secondary" data-action="manage-templates">管理模板</button><button class="btn small primary" data-action="new-briefing">${ic('plus')}新建简报</button></div></div>
-  ${sections||empty('article','还没有简报任务','')}`;
+ const sort=rows.length>1?`<button type="button" class="brief-list-sort" data-action="sort-briefings">${oldestBriefingFirst?'Oldest first':'Newest first'}${ic(oldestBriefingFirst?'arrow-up':'arrow-down')}</button>`:'';
+ return `<h1 class="sr-only">Briefing tasks</h1>
+  <div class="actions end brief-list-actions">${sort}<div class="actions brief-list-tools"><button class="btn small secondary" data-action="manage-templates">Manage templates</button><button class="btn small primary" data-action="new-briefing">${ic('plus')}New briefing</button></div></div>
+  ${sections||empty('article','No briefing tasks yet','')}`;
 }
 function trackingActions(task,blocked){
  if(task.legacy||task.projectDeleted)return '';
  const state=briefUI.trackingState(task);
  const disabled=blocked?'disabled':'';
  const button=(command,label)=>`<button type="button" class="text-btn" data-tracking-command="${command}" ${disabled}>${label}</button>`;
- if(state==='off'||state==='ended')return `<button type="button" class="text-btn brief-start" data-action="start-tracking" ${disabled}>开启持续追踪</button>`;
+ if(state==='off'||state==='ended')return `<button type="button" class="text-btn brief-start" data-action="start-tracking" ${disabled}>Start tracking</button>`;
  const retry=task.error&&task.retryAt;
  const at=retry?task.retryAt:task.nextRunAt;
- const next=at&&state==='active'?`<span><span>${retry?'下次重试':'下次生成'}</span> <time datetime="${e(at)}">${e(briefingDate(at,task.timeZone))}</time></span>`:'';
- return `<div class="brief-tracking-actions">${next}${state==='active'?button('pause','暂停追踪'):button('resume','恢复追踪')}${button('end','结束追踪')}</div>`;
+ const next=at&&state==='active'?`<span><span>${retry?'Next retry':'Next run'}</span> <time datetime="${e(at)}">${e(briefingDate(at,task.timeZone))}</time></span>`:'';
+ return `<div class="brief-tracking-actions">${next}${state==='active'?button('pause','Pause tracking'):button('resume','Resume tracking')}${button('end','End tracking')}</div>`;
 }
 function editionCoverage(report){
- const model=report.modelName?`<p><span>生成模型</span> · <span data-content>${e(report.modelName)}</span></p>`:'';
- const focus=report.focus?`<p><span>关注方向</span> · <span data-content>${e(report.focus)}</span></p>`:'';
- return `<details class="coverage"><summary>查看生成范围与模板</summary><p data-content>${e(report.coverage||'')}</p>${focus}${model}<p data-content>${e(report.prompt||'')}</p></details>`;
+ const model=report.modelName?`<p><span>Model</span> · <span data-content>${e(report.modelName)}</span></p>`:'';
+ const focus=report.focus?`<p><span>Focus</span> · <span data-content>${e(report.focus)}</span></p>`:'';
+ return `<details class="coverage"><summary>Scope and prompt</summary><p data-content>${e(report.coverage||'')}</p>${focus}${model}<p data-content>${e(report.prompt||'')}</p></details>`;
 }
 function reportPage(){
  const tasks=briefingTasks(),task=tasks.find(t=>t.id===activeBriefing);
  if(!task)return briefingList(tasks);
  const editions=taskEditions(task.id),view=briefingView(task),{report}=view,template=task.projectDeleted?null:db.templates.find(t=>t.id===task.templateId);
  const job=briefingJob(task),working=job||task.status==='running'||task.status==='paused';
- const pending=view.pending?(task.status==='paused'?'已暂停':'正在生成'):'';
+ const pending=view.pending?(task.status==='paused'?'Paused':'Generating'):'';
  const tracking=briefUI.trackingState(task);
- const settings=task.legacy?'生成设置':tracking==='off'?'任务设置':'追踪设置';
+ const settings=task.legacy?'Generation settings':tracking==='off'?'Task settings':'Tracking settings';
  const missing=activeEdition&&!report;
  // A cached historical edition may be an exact copy. Keep the original accessible.
  const original=!report?.kind&&report?.reusedEditionId&&editions.find(r=>r.id===report.reusedEditionId&&r.text===report.text);
- const kind=task.projectDeleted?'关联项目已删除':task.legacy?'历史简报':tracking==='active'?'':briefUI.trackingLabel(task);
+ const kind=task.projectDeleted?'Linked project deleted':task.legacy?'Archived briefings':tracking==='active'?'':briefUI.trackingLabel(task);
  const emptyReport=report?.emptyReason;
  const emptyDelta=activeKind==='delta'&&!report&&!pending&&!task.error&&!missing;
- const emptyLabel=report?.language==='English'&&report.text?report.text:emptyReport==='no_match'?'今日新增报道中没有符合关注方向的新闻':'今日未采集到相关新闻';
+ const emptyLabel=report?.language==='English'&&report.text?report.text:emptyReport==='no_match'?'No new stories matched the focus that day':'No relevant stories were collected that day';
  const times=job&&briefingTimes(job);
- return `<section class="brief-reading" tabindex="0" aria-label="简报内容" data-edition="${e(task.id)}:${activeKind}:${e(report?.id||'')}">
- <div class="brief-detail-controls"><div class="brief-task-head"><div class="brief-title-row">${iconButton('caret-left','返回简报列表','data-action="all-briefings"')}<h1><button type="button" class="brief-rename" data-action="rename-briefing" title="修改简报名称"><span data-content>${e(task.name)}</span>${ic('pencil-simple')}</button>${deleteBriefingButton(task)}</h1>${kind?`<small class="brief-kind" data-state="${tracking}">${kind}</small>`:''}</div><div class="actions brief-edition-actions">
- ${!original&&report?.documentIds?.length?queryBar('report','追问这期简报',report.id):''}
- ${report&&!emptyReport&&!original?'<label class="switch-label"><input type="checkbox" id="citations-toggle" '+(citationsOn?'checked':'')+'><span class="switch-track"></span>展示引用</label>':''}
+ return `<section class="brief-reading" tabindex="0" aria-label="Briefing content" data-edition="${e(task.id)}:${activeKind}:${e(report?.id||'')}">
+ <div class="brief-detail-controls"><div class="brief-task-head"><div class="brief-title-row">${iconButton('caret-left','Back to briefings','data-action="all-briefings"')}<h1><button type="button" class="brief-rename" data-action="rename-briefing" title="Rename briefing"><span data-content>${e(task.name)}</span>${ic('pencil-simple')}</button>${deleteBriefingButton(task)}</h1>${kind?`<small class="brief-kind" data-state="${tracking}">${kind}</small>`:''}</div><div class="actions brief-edition-actions">
+ ${!original&&report?.documentIds?.length?queryBar('report','Ask about this brief',report.id):''}
+ ${report&&!emptyReport&&!original?'<label class="switch-label"><input type="checkbox" id="citations-toggle" '+(citationsOn?'checked':'')+'><span class="switch-track"></span>Show citations</label>':''}
  ${template&&(!task.legacy||(!task.projectId&&template.schedule?.enabled))?`<button class="btn secondary" data-action="briefing-schedule" ${working?'disabled':''}>${ic('gear-six')}${settings}</button>`:''}
  ${template||job?briefingActions(task,job,report):''}</div></div>
  ${!task.legacy&&!task.projectDeleted?`<div class="brief-scope"><span data-content>${e(task.focus||'')}</span>${trackingActions(task,working)}</div>`:''}
  ${briefingToolbar(task,view,job,pending,missing)}
  </div>
- ${job?`<div class="job-panel"><div class="brief-stages" data-content>${briefingStages(job)}</div><div class="brief-coverage" data-content>${storyCoverage(job.coverage)}</div><div class="brief-progress-line"><span role="status" data-job-id="${e(job.id)}">${e(briefingProgress(job))}</span><span class="task-timing" data-brief-clock="${e(job.id)}" role="timer" aria-live="off"><span><span>已耗时</span> <span data-elapsed>${e(times.elapsed)}</span></span><span><span>预计剩余</span> <span data-remaining>${e(times.remaining)}</span></span></span></div></div>`:task.error?briefingError(task,!!template):''}
- ${!job&&task.status==='paused'?`<div class="notice" role="status"><strong>已暂停</strong><span data-content>${e(translateUI(task.pauseInfo?.progress||''))}</span><span>继续时会复用已保存的进度。</span></div>`:''}
+ ${job?`<div class="job-panel"><div class="brief-stages" data-content>${briefingStages(job)}</div><div class="brief-coverage" data-content>${storyCoverage(job.coverage)}</div><div class="brief-progress-line"><span role="status" data-job-id="${e(job.id)}">${e(briefingProgress(job))}</span><span class="task-timing" data-brief-clock="${e(job.id)}" role="timer" aria-live="off"><span><span>Elapsed</span> <span data-elapsed>${e(times.elapsed)}</span></span><span><span>Est. remaining</span> <span data-remaining>${e(times.remaining)}</span></span></span></div></div>`:task.error?briefingError(task,!!template):''}
+ ${!job&&task.status==='paused'?`<div class="notice" role="status"><strong>Paused</strong><span data-content>${e(uiMessage(task.pauseInfo?.progress||''))}</span><span>Your saved progress will be used when you resume.</span></div>`:''}
  ${job?'':stoppedNotice(task)}
  ${!job&&task.error&&report&&task.lastCoverage?`<div class="brief-coverage" data-content>${storyCoverage(task.lastCoverage)}</div>`:''}
- ${missing?warning('所选版本不可用，请选择其他版本。'):
-  emptyDelta?empty('calendar-blank','尚无增量总结',tracking==='active'?'首次定时执行后，可在这里按日期查看新增内容。':''):
+ ${missing?warning('This edition is unavailable. Choose another edition.'):
+  emptyDelta?empty('calendar-blank','No updates yet',tracking==='active'?'After the first scheduled run, you can browse updates by date.':''):
   emptyReport?`<section class="brief-day-empty"><time data-content>${e(report.date)}</time><h2>${e(emptyLabel)}</h2>${editionCoverage(report)}</section>`:original?
-  `<div class="notice" role="status"><span>本版材料与原版相同，未单独撰写正文。</span>
-   <button type="button" class="text-btn" data-briefing-open="${e(task.id)}" data-edition="${e(original.id)}"><span>查看原版</span> #${editionNumber(editions,original)}</button></div>`:
- report?`<div class="report-layout"><aside class="brief-toc" hidden><div class="brief-toc-inner"><h2>章节目录</h2><button type="button" aria-expanded="false" aria-controls="brief-section-links"><span>章节目录</span>${ic('caret-down')}</button><nav id="brief-section-links" aria-label="章节目录" data-content></nav></div></aside><article class="report-paper report-edition"><div class="edition-banner"><h2 class="report-title heading-3" data-content>${e(task.name)}</h2><div class="report-meta caption-5"><span>${report.documentCount||0} ${activeKind==='delta'?'篇新增新闻':'篇新闻'}</span><span>${report.sourceCount||0} 个来源</span></div></div><div class="report-content prose" data-content>${reportSections(report)}</div>${briefUI.historicalComparisons(report,editions)}<footer class="report-footer"><button class="text-btn" data-action="export-report">${ic('download-simple')}导出报告</button></footer>${editionCoverage(report)}</article></div>`:pending||task.error?'':empty('clock','等待生成','')}</section>`;
+  `<div class="notice" role="status"><span>The sources were unchanged. No separate text was written for this edition.</span>
+   <button type="button" class="text-btn" data-briefing-open="${e(task.id)}" data-edition="${e(original.id)}"><span>View original</span> #${editionNumber(editions,original)}</button></div>`:
+ report?`<div class="report-layout"><aside class="brief-toc" hidden><div class="brief-toc-inner"><h2>Contents</h2><button type="button" aria-expanded="false" aria-controls="brief-section-links"><span>Contents</span>${ic('caret-down')}</button><nav id="brief-section-links" aria-label="Contents" data-content></nav></div></aside><article class="report-paper report-edition"><div class="edition-banner"><h2 class="report-title heading-3" data-content>${e(task.name)}</h2><div class="report-meta caption-5"><span>${storyCount(report.documentCount||0,activeKind==='delta'?'new':'')}</span><span>${report.sourceCount||0} ${report.sourceCount===1?'source':'sources'}</span></div></div><div class="report-content prose" data-content>${reportSections(report)}</div>${briefUI.historicalComparisons(report,editions)}<footer class="report-footer"><button class="text-btn" data-action="export-report">${ic('download-simple')}Export brief</button></footer>${editionCoverage(report)}</article></div>`:pending||task.error?'':empty('clock','Ready to generate','')}</section>`;
 }
 function scopeFilters(){return {timeZone:db.preferences.timeZone,...(readFilter==='saved'?{saved:true}:{}),...(readFilter==='unread'?{unread:true}:readFilter==='read'?{read:true}:{}),...(subscriptionFilter?{subscriptionId:subscriptionFilter}:inboxGroup.length?{subscriptionIds:inboxGroup}:{}),...(smartLabel?{smartLabel}:{}),...(publisherFilter?{publisher:publisherFilter}:{}),...(from?{from}:{}),...(to?{to}:{})};}
 function inboxList(){return docs().filter(d=>(readFilter!=='saved'||d.saved)&&(readFilter!=='unread'||!d.read)&&(readFilter!=='read'||d.read)&&(!publisherFilter||d.sourceName===publisherFilter)&&inInboxProjects(d)&&(!smartLabel||(subscriptionFilter?[d.smartMatches?.[subscriptionFilter]]:inboxGroup.length?inboxGroup.map(id=>d.smartMatches?.[id]):Object.values(d.smartMatches||{})).some(m=>m?.labels?.includes(smartLabel)))&&(!from||docDay(d)>=from)&&(!to||docDay(d)<=to)).sort((a,b)=>(b.publishedAt||b.collectedAt).localeCompare(a.publishedAt||a.collectedAt));}
 function inboxPage(){
  const advanced=[from,to,publisherFilter,smartLabel].filter(Boolean).length;
  const list=inboxList();
- return `<h1 class="sr-only">新闻收件箱</h1><div class="inbox-controls">
-  <div class="inbox-toolbar">${inboxProjectSelect()}<div class="segmented">${[['all','全部'],['unread','未读'],['read','已读'],['saved','收藏']].map(([id,label])=>`<button data-read-filter="${id}" aria-pressed="${readFilter===id}" class="${readFilter===id?'active':''}">${label}</button>`).join('')}</div><div class="search-field">${ic('magnifying-glass')}<input type="search" id="inbox-search" placeholder="检索标题和新闻正文" value="${e(q)}" aria-label="检索新闻"></div>${iconButton('funnel','更多筛选',`data-action="toggle-filters" aria-controls="more-filters" aria-expanded="${filtersOpen}"`)}${advanced?`<span class="filter-count">${advanced}</span>`:''}</div>
-  <div id="more-filters" class="inbox-more" ${filtersOpen?'':'hidden'}><div class="date-range"><input type="date" id="inbox-from" value="${e(from)}" aria-label="新闻起始日期"><span>至</span><input type="date" id="inbox-to" value="${e(to)}" aria-label="新闻结束日期"></div>${smartInboxFilters(db,{subscription:subscriptionFilter,label:smartLabel,publisher:publisherFilter})}</div>
+ return `<h1 class="sr-only">News inbox</h1><div class="inbox-controls">
+  <div class="inbox-toolbar">${inboxProjectSelect()}<div class="segmented">${[['all','All'],['unread','Unread'],['read','Read'],['saved','Saved']].map(([id,label])=>`<button data-read-filter="${id}" aria-pressed="${readFilter===id}" class="${readFilter===id?'active':''}">${label}</button>`).join('')}</div><div class="search-field">${ic('magnifying-glass')}<input type="search" id="inbox-search" placeholder="Search titles and full text" value="${e(q)}" aria-label="Search news"></div>${iconButton('funnel','More filters',`data-action="toggle-filters" aria-controls="more-filters" aria-expanded="${filtersOpen}"`)}${advanced?`<span class="filter-count">${advanced}</span>`:''}</div>
+  <div id="more-filters" class="inbox-more" ${filtersOpen?'':'hidden'}><div class="date-range"><input type="date" id="inbox-from" value="${e(from)}" aria-label="Start date"><span>to</span><input type="date" id="inbox-to" value="${e(to)}" aria-label="End date"></div>${smartInboxFilters(db,{subscription:subscriptionFilter,label:smartLabel,publisher:publisherFilter})}</div>
   <div class="inbox-task-status" role="status" data-task-status="inbox" data-task-project="${e(subscriptionFilter)}">${projectUI.taskStatus(db,subscriptionFilter)}</div>
   <div id="inbox-overview">${inboxOverview(list)}</div>
  </div><div id="inbox-results">${inboxContent(list)}</div>`;
 }
-const summaryLabels={running:'生成摘要中',queued:'摘要待生成',ready:'已生成摘要',failed:'摘要生成失败',missing:'未生成摘要',snippet:'已生成摘要（订阅节选）'};
+const summaryLabels={running:'Generating summary',queued:'Summary queued',ready:'Summary ready',failed:'Summary failed',missing:'No summary',snippet:'Feed summary ready'};
 function articleTime(label,value){
  const time=value&&Number.isFinite(Date.parse(value))
-  ?`<time datetime="${e(value)}">${e(fmt(value,true))}</time>`:'<span>未提供</span>';
+  ?`<time datetime="${e(value)}">${e(fmt(value,true))}</time>`:'<span>Not provided</span>';
  return `<span class="story-time"><span>${label}</span> ${time}</span>`;
 }
 function inboxSummary(d,highlight=e){
@@ -962,12 +945,12 @@ function inboxSummary(d,highlight=e){
 function articleStatusLine(d){
  if(!d)return '';
  const status=projectUI.articleStatus(d);
- const label={ready:'已下载正文',pending:'待下载正文',feed:'仅订阅内容',failed:'正文下载失败'}[status];
+ const label={ready:'Full text available',pending:'Full text pending',feed:'Feed only',failed:'Full text unavailable'}[status];
  const state=d.summaryState||'missing';
- return `${articleTime('发布时间',d.publishedAt)}${articleTime('采集时间',d.collectedAt)}
+ return `${articleTime('Published',d.publishedAt)}${articleTime('Collected',d.collectedAt)}
   <span class="story-states"><span class="story-text-state ${status==='failed'?'text-failure':''}">${label}</span>
   <span class="story-text-state" data-summary-for="${e(d.id)}" data-state="${e(state)}">${summaryLabels[state]}</span></span>
-  ${status==='failed'?`<button class="text-btn" data-exclude-failed="${e(d.id)}">移出收件箱</button>`:''}`;
+  ${status==='failed'?`<button class="text-btn" data-exclude-failed="${e(d.id)}">Remove from inbox</button>`:''}`;
 }
 function inboxHighlighter(query,terms=[]){
  const words=new Set([...query.toLowerCase().split(/\s+/u).filter(Boolean),...terms]);
@@ -1023,18 +1006,18 @@ function matchTarget(hit){
  return `data-open="${e(hit.docId)}" data-paragraph="${e(hit.paragraphId)}"`;
 }
 function searchMatches([first,...more],highlight){
- const paragraph=r=>`<div class="search-paragraph"><button class="text-btn" ${matchTarget(r)}>${ic('text-align-left')}${r.page?'第 '+e(r.page)+' 页 · ':''}段落 ${e(r.paragraphId)} ${ic('arrow-up-right')}</button> <p class="body-6 muted" data-content>${highlight(r.text,400)}</p></div>`;
- return `<div class="search-matches">${paragraph(first)}${more.length?`<details data-matches-for="${e(first.docId)}"><summary><span>更多匹配段落</span> · ${more.length}</summary>${more.map(paragraph).join('')}</details>`:''}</div>`;
+ const paragraph=r=>`<div class="search-paragraph"><button class="text-btn" ${matchTarget(r)}>${ic('text-align-left')}${r.page?'Page '+e(r.page)+' · ':''}Paragraph ${e(r.paragraphId)} ${ic('arrow-up-right')}</button> <p class="body-6 muted" data-content>${highlight(r.text,400)}</p></div>`;
+ return `<div class="search-matches">${paragraph(first)}${more.length?`<details data-matches-for="${e(first.docId)}"><summary><span>More matching passages</span> · ${more.length}</summary>${more.map(paragraph).join('')}</details>`:''}</div>`;
 }
 function inboxContent(list=inboxList()){
- if(q&&searchResults===null)return '<div class="job-panel"><div class="skeleton-line"></div><p class="caption-5">正在检索本地资料…</p></div>';
+ if(q&&searchResults===null)return '<div class="job-panel"><div class="skeleton-line"></div><p class="caption-5">Searching local sources…</p></div>';
  const matches=inboxMatches(list),highlight=q?inboxHighlighter(q,inboxSearchTerms):e;
  list=coverageStories(list,matches);
- if(q&&!list.length)return empty('magnifying-glass','没有找到匹配的新闻','换个关键词，或放宽筛选条件。');
- if(!list.length && readFilter==='saved')return empty('bookmark-simple','暂无符合条件的收藏','',`<button class="btn secondary" data-read-filter="all">查看全部新闻</button>`);
- if(!list.length)return empty('tray','还没有收到新闻。','符合项目条件的报道会出现在这里。','<button class="btn secondary" data-go="sources">新建项目</button>');
+ if(q&&!list.length)return empty('magnifying-glass','No matching stories','Try different keywords or broaden your filters.');
+ if(!list.length && readFilter==='saved')return empty('bookmark-simple','No saved stories match these filters','',`<button class="btn secondary" data-read-filter="all">View all stories</button>`);
+ if(!list.length)return empty('tray','Your inbox starts here.','Stories matching your projects appear here.','<button class="btn secondary" data-go="sources">New project</button>');
  const days=new Map(),currentDay=today();
- const labels={title:'标题匹配',body:'正文匹配',related:'其他匹配'};
+ const labels={title:'Headline matches',body:'Full-text matches',related:'Other matches'};
  for(const d of list){
   const day=docDay(d),type=matches?.get(d.id)[0].matchType,key=type?type+':'+day:day;
   if(!days.has(key))days.set(key,{day,type,stories:[]});
@@ -1044,7 +1027,7 @@ function inboxContent(list=inboxList()){
  const groups=[...days.values()];
  if(matches)groups.sort((a,b)=>(matchPriority[b.type]||0)-(matchPriority[a.type]||0));
  return groups.map(({day,type,stories})=>
-  `<div class="day-divider caption-4">${type?`<span>${labels[type]}</span> · `:''}${day===currentDay?'今天 · ':''}${e(day)} <span class="day-count muted">${stories.length} 篇</span></div>`+
+  `<div class="day-divider caption-4">${type?`<span>${labels[type]}</span> · `:''}${day===currentDay?'Today · ':''}${e(day)} <span class="day-count muted">${storyCount(stories.length)}</span></div>`+
   stories.map(d=>inboxRow(d,matches?.get(d.id),highlight)).join('')
  ).join('');
 }
@@ -1052,15 +1035,15 @@ function inboxRow(d,hits,highlight=e){
  const target=hits?matchTarget(hits[0]):`data-open="${e(d.id)}"`;
  // A title-only match can be in the downloaded version's updated headline.
  const title=hits?.[0].title||d.title;
- return `<article class="news-row ${hits?'search-hit ':''}${d.read?'is-read':''}"><label class="select-news"><input type="checkbox" data-select-doc="${e(d.id)}" ${selected.has(d.id)?'checked':''} aria-label="选择 ${e(title)}"></label>
+ return `<article class="news-row ${hits?'search-hit ':''}${d.read?'is-read':''}"><label class="select-news"><input type="checkbox" data-select-doc="${e(d.id)}" ${selected.has(d.id)?'checked':''} aria-label="Select ${e(title)}"></label>
    <div class="news-row-content"><div class="news-story-body">
-    <div class="news-meta caption-5"><span class="unread-dot ${d.read?'read':''}"></span><span><span data-content>${e(d.sourceName)}</span></span>${d.isDemo?'<span class="tag demo">产品示例</span>':''}${articleStatusLine(d)}</div>
+    <div class="news-meta caption-5"><span class="unread-dot ${d.read?'read':''}"></span><span><span data-content>${e(sourceLabel(d.sourceName,d.url))}</span></span>${d.isDemo?'<span class="tag demo">Demo content</span>':''}${articleStatusLine(d)}</div>
     <button class="story-title title-3" data-content ${target}><span data-content>${highlight(title)}</span></button>
     ${smartBadges(d,projects())}${inboxSummary(d,highlight)}
     ${hits&&!hits[0].titleOnly?searchMatches(hits,highlight):''}
    </div>
-   ${['rss','web'].includes(d.kind)&&(!d.thumbnail||d.thumbnail.available||Date.now()-Date.parse(d.thumbnail.checkedAt)>900000)?`<button class="news-thumbnail" ${target} aria-label="阅读新闻"><img src="/api/thumbnail?id=${encodeURIComponent(d.id)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>`:''}
-   <div class="row-footer"><div class="actions">${iconButton(d.saved?'bookmark-simple-fill':'bookmark-simple',d.saved?'取消收藏':'收藏新闻',`data-save="${e(d.id)}" aria-pressed="${!!d.saved}"`)}${iconButton('trash','删除新闻',`data-delete-doc="${e(d.id)}"`)}</div></div></div></article>`;
+   ${['rss','web'].includes(d.kind)&&(!d.thumbnail||d.thumbnail.available||Date.now()-Date.parse(d.thumbnail.checkedAt)>900000)?`<button class="news-thumbnail" ${target} aria-label="Read story"><img src="/api/thumbnail?id=${encodeURIComponent(d.id)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"></button>`:''}
+   <div class="row-footer"><div class="actions">${iconButton(d.saved?'bookmark-simple-fill':'bookmark-simple',d.saved?'Unsave story':'Save story',`data-save="${e(d.id)}" aria-pressed="${!!d.saved}"`)}${iconButton('trash','Delete story',`data-delete-doc="${e(d.id)}"`)}</div></div></div></article>`;
 }
 function modelRow({name,model,baseURL,badge,actions}){
  return `<article class="model-card">
@@ -1068,100 +1051,100 @@ function modelRow({name,model,baseURL,badge,actions}){
   <h3 class="title-2"><span data-content>${e(name)}</span></h3>
   <p class="body-6"><span data-content>${e(model)}</span></p>
   <p class="caption-5 muted model-url"><span data-content>${e(baseURL)}</span></p>
-  <div class="model-card-footer"><span class="muted caption-5">${name==='LLM'?'简报、摘要与问答':'项目新闻筛选'}</span>${actions}</div></article>`;
+  <div class="model-card-footer"><span class="muted caption-5">${name==='LLM'?'Briefings, summaries and chat':'Project story screening'}</span>${actions}</div></article>`;
 }
 function settingsPage(){
  const storage=new URLSearchParams(location.hash.slice(1)).get('view')==='storage';
- const header=`<h1 class="sr-only">设置</h1><nav class="settings-tabs" aria-label="设置">
-  <button data-go="settings" aria-current="${storage?'false':'page'}">${ic('cpu')}<span>模型管理</span></button>
-  <button data-go="storage" aria-current="${storage?'page':'false'}">${ic('hard-drive')}<span>数据储存</span></button>
+ const header=`<h1 class="sr-only">Settings</h1><nav class="settings-tabs" aria-label="Settings">
+  <button data-go="settings" aria-current="${storage?'false':'page'}">${ic('cpu')}<span>Model management</span></button>
+  <button data-go="storage" aria-current="${storage?'page':'false'}">${ic('hard-drive')}<span>Data storage</span></button>
  </nav>`;
  if(storage)return header+storageRow(db.storage,ic);
  const llm=db.profiles.find(p=>p.id===profileID()),jev=db.smartSettings?.jev||{};
  const rows=[
-  modelRow({name:'LLM',model:llm?.model||'—',baseURL:llm?.baseURL||'',badge:llm?'已配置':'未配置',
-   actions:iconButton('pencil-simple','编辑 LLM 连接','data-action="edit-llm"')}),
-  modelRow({name:'JEV',model:jev.model||'—',baseURL:jev.baseURL||'',badge:db.jevStatus&&db.jevStatus.state!=='unconfigured'?'已配置':'未配置',
-   actions:iconButton('pencil-simple','编辑 JEV 连接','data-action="edit-jev"')})
+  modelRow({name:'LLM',model:llm?.model||'—',baseURL:llm?.baseURL||'',badge:llm?'Configured':'Not configured',
+   actions:iconButton('pencil-simple','Edit LLM connection','data-action="edit-llm"')}),
+  modelRow({name:'JEV',model:jev.model||'—',baseURL:jev.baseURL||'',badge:db.jevStatus&&db.jevStatus.state!=='unconfigured'?'Configured':'Not configured',
+   actions:iconButton('pencil-simple','Edit JEV connection','data-action="edit-jev"')})
  ];
- return header+`<div class="model-grid">${rows.join('')}</div>${warning('模型连接及可选密钥保存在本机配置中，供定时总结使用。资料片段只发送到你配置的接口。')}`;
+ return header+`<div class="model-grid">${rows.join('')}</div>${warning('Connections and optional keys are stored locally for scheduled editions. Source passages are sent only to your configured endpoint.')}`;
 }
 function openConnection(role){
  openModelEditor(role,db,{openModal,api,saved:async()=>{
-  await load();probe.checked=0;render();void checkModelConnection();toast('模型连接已保存');
+  await load();probe.checked=0;render();void checkModelConnection();toast('Model connection saved');
  }});
 }
 function openJevEditor(){openConnection('jev');}
-function openModal(kind,body,title){modalKind=kind;$('#modal').innerHTML=`<header class="dialog-header"><h2 class="heading-6">${title}</h2><button class="icon-btn" data-action="close-modal" aria-label="关闭弹窗">${ic('x')}</button></header><div class="modal-body">${body}</div>`;if(!$('#modal').open)$('#modal').showModal();}
+function openModal(kind,body,title){modalKind=kind;$('#modal').innerHTML=`<header class="dialog-header"><h2 class="heading-6">${title}</h2><button class="icon-btn" data-action="close-modal" aria-label="Close dialog">${ic('x')}</button></header><div class="modal-body">${body}</div>`;if(!$('#modal').open)$('#modal').showModal();}
 function openFileImport(){
- openModal('file',`<form id="file-import"><label class="upload-box">${ic('upload-simple')}<strong>选择原始文件</strong><small>TXT、MD、CSV、JSON、文字型 PDF · 8 MB 以内</small><input type="file" name="file" accept=".txt,.md,.csv,.json,.pdf" required></label><label class="field">标题（可选）<input name="title"></label><label class="field">原始发布时间（可选）<input type="date" name="publishedAt"></label><p class="form-error" role="alert"></p><footer class="dialog-footer"><button class="btn primary" type="submit">导入文件</button></footer></form>`,'导入文件');
+ openModal('file',`<form id="file-import"><label class="upload-box">${ic('upload-simple')}<strong>Choose a source file</strong><small>TXT, MD, CSV, JSON or searchable PDF · Up to 8 MB</small><input type="file" name="file" accept=".txt,.md,.csv,.json,.pdf" required></label><label class="field">Title (optional)<input name="title"></label><label class="field">Publication date (optional)<input type="date" name="publishedAt"></label><p class="form-error" role="alert"></p><footer class="dialog-footer"><button class="btn primary" type="submit">Import file</button></footer></form>`,'Import file');
 }
 function scheduleModal(){
  const t=db.templates.find(t=>t.id===reportTemplate)||db.templates[0],schedule=t.schedule;
  openModal('schedule',`<form id="schedule-form" data-id="${e(t.id)}"><h3 class="title-3" ${t.builtIn?'':'data-content'}>${e(templateTitle(t))}</h3>
- <label class="check-label"><input type="checkbox" name="enabled" ${schedule.enabled?'checked':''}>每日自动生成</label>
- <label class="field">开始时间<input type="time" name="time" required value="${e(schedule.time)}"></label>
+ <label class="check-label"><input type="checkbox" name="enabled" ${schedule.enabled?'checked':''}>Generate daily</label>
+ <label class="field">Start time<input type="time" name="time" required value="${e(schedule.time)}"></label>
  ${systemTimeZoneField()}
- <p class="form-error" role="alert"></p><footer class="dialog-footer"><button class="btn secondary" type="button" data-action="close-modal">取消</button><button class="btn primary" type="submit">保存</button></footer></form>`,'模板生成设置');
+ <p class="form-error" role="alert"></p><footer class="dialog-footer"><button class="btn secondary" type="button" data-action="close-modal">Cancel</button><button class="btn primary" type="submit">Save</button></footer></form>`,'Briefing schedule');
 }
 let managedKind='full';
 function templateManager(kind=managedKind){
  managedKind=kind;
  const rows=briefUI.orderedTemplates(db.templates,kind).map(t=>{
-  const en=getLanguage()==='en'&&t.builtIn;
+
   const sections=t.sectionsEnglish||t.sections;
   return `<li><details>
-   <summary><strong data-content>${e(en&&t.english||t.name)}</strong>${ic('caret-down')}
-    <span data-content>${e(en&&t.questionEnglish||t.question||'')}</span></summary>
+   <summary><strong data-content>${e(templateTitle(t))}</strong>${ic('caret-down')}
+    <span data-content>${e(t.questionEnglish||t.question||'')}</span></summary>
    ${sections?.length?`<ol data-content>${sections.map(text=>`<li>${e(text)}</li>`).join('')}</ol>`:''}
    <p data-content>${e(t.prompt)}</p>
   </details><div class="actions">
-   ${t.builtIn?`<button type="button" class="text-btn" data-template-copy="${e(t.id)}">复制为自定义</button>`:
-   iconButton('pencil-simple','编辑总结模板',`data-template-edit="${e(t.id)}"`)+iconButton('trash','删除模板',`data-template-delete="${e(t.id)}"`)}
+   ${t.builtIn?`<button type="button" class="text-btn" data-template-copy="${e(t.id)}">Make a copy</button>`:
+   iconButton('pencil-simple','Edit brief template',`data-template-edit="${e(t.id)}"`)+iconButton('trash','Delete template',`data-template-delete="${e(t.id)}"`)}
   </div></li>`;
  }).join('');
  openModal('templates',`<div class="brief-template-library">
-  <div class="brief-tabs" role="group" aria-label="模板类型">
-   <button type="button" data-template-kind="full" aria-pressed="${kind==='full'}">完整总结模板</button>
-   <button type="button" data-template-kind="delta" aria-pressed="${kind==='delta'}">增量总结模板</button>
+  <div class="brief-tabs" role="group" aria-label="Template type">
+   <button type="button" data-template-kind="full" aria-pressed="${kind==='full'}">Full briefing template</button>
+   <button type="button" data-template-kind="delta" aria-pressed="${kind==='delta'}">Incremental briefing template</button>
   </div><ul>${rows}</ul></div>
-  <footer class="dialog-footer"><button class="btn primary" data-action="new-template">${ic('plus')}新建模板</button></footer>`,'管理模板');
+  <footer class="dialog-footer"><button class="btn primary" data-action="new-template">${ic('plus')}New template</button></footer>`,'Manage templates');
 }
 function templateModal({id=reportTemplate,fresh=false,copy=false,fromManager=false}={}){
  const t=fresh?{}:db.templates.find(t=>t.id===id)||{};
  copy=copy||!!t.builtIn;
  const kind=fresh?managedKind:briefUI.kindOf(t);
- const en=getLanguage()==='en';
- const name=copy?((en&&t.english||t.name)+(en?' copy':' 副本')).slice(0,100):t.name||'';
- const question=en&&t.questionEnglish||t.question||'';
+
+ const name=copy?(templateTitle(t)+' copy').slice(0,100):t.name||'';
+ const question=t.questionEnglish||t.question||'';
  const back=fromManager?'manage-templates':'close-modal';
  openModal('template',`<form id="template-form" class="brief-form" data-id="${copy?'':e(t.id||'')}" data-base="${copy?e(t.id):''}" data-manager="${fromManager}">
  <div class="brief-form-pair">
-  <label class="field">模板名称<input name="name" required maxlength="100" value="${e(name)}"></label>
-  <label class="field">模板类型<select name="kind">
-   <option value="full" ${kind==='full'?'selected':''}>完整总结</option>
-   <option value="delta" ${kind==='delta'?'selected':''}>增量总结</option>
+  <label class="field">Template name<input name="name" required maxlength="100" value="${e(name)}"></label>
+  <label class="field">Template type<select name="kind">
+   <option value="full" ${kind==='full'?'selected':''}>Full briefing</option>
+   <option value="delta" ${kind==='delta'?'selected':''}>Updates</option>
   </select></label>
  </div>
- <label class="field">模板用途<textarea name="question" rows="2" maxlength="500" required>${e(question)}</textarea></label>
- <label class="field">你的总结指令<textarea name="prompt" rows="9" maxlength="12000" required>${e(t.prompt||'')}</textarea></label>
- ${formFooter('保存模板',back)}</form>`,fresh||copy?'创建总结模板':'编辑总结模板');
+ <label class="field">Purpose<textarea name="question" rows="2" maxlength="500" required>${e(question)}</textarea></label>
+ <label class="field">Your summary prompt<textarea name="prompt" rows="9" maxlength="12000" required>${e(t.prompt||'')}</textarea></label>
+ ${formFooter('Save template',back)}</form>`,fresh||copy?'Create a brief template':'Edit brief template');
 }
 function confirmTemplateDelete(id){
  const t=db.templates.find(t=>t.id===id);if(!t||t.builtIn)return;
  openModal('template-delete',`<form id="template-delete-form" class="brief-form" data-id="${e(id)}">
- <strong data-content>${e(t.name)}</strong><p>使用该模板的任务将改用同类默认模板，历史总结会保留。</p>
- ${formFooter('删除模板','manage-templates')}</form>`,'删除模板');
+ <strong data-content>${e(t.name)}</strong><p>Tasks using this template will switch to the default of the same type. Existing briefings will be kept.</p>
+ ${formFooter('Delete template','manage-templates')}</form>`,'Delete template');
 }
 function originalContent(d){
  const layout=d.presentation||{},images=layout.images||[],live=layout.liveblog;
  const entryHeaders=new Map((live?.entries||[]).map(entry=>[entry.paragraphId,entry]));
- const figures=anchor=>images.map((image,index)=>image.afterParagraph===anchor?`<figure class="article-figure"><a href="/api/article-image?id=${encodeURIComponent(d.id)}&index=${index}&v=${layout.version||0}" target="_blank" rel="noopener noreferrer" aria-label="查看大图"><img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="/api/article-image?id=${encodeURIComponent(d.id)}&index=${index}&v=${layout.version||0}" alt="${e(image.alt)}"></a><figcaption><span data-content>${e(image.caption||image.alt)}</span><span class="image-unavailable">图片暂时无法加载</span><a href="/api/article-image?id=${encodeURIComponent(d.id)}&index=${index}&v=${layout.version||0}" target="_blank" rel="noopener noreferrer">查看大图 ↗</a></figcaption></figure>`:'').join('');
- let lastPage;return (live?'<div class="live-edition-label"><span>直播报道存档</span><span>时间沿用原报道时区</span></div><button type="button" class="text-btn source-index-toggle" data-action="toggle-source-index" aria-expanded="false">查看原报道事件目录</button>':'')+figures('')+d.paragraphs.map(p=>{const page=p.page&&p.page!==lastPage?`<div class="page-marker caption-5">原始 PDF · 第 ${p.page} 页</div>`:'';lastPage=p.page;
+ const figures=anchor=>images.map((image,index)=>image.afterParagraph===anchor?`<figure class="article-figure"><a href="/api/article-image?id=${encodeURIComponent(d.id)}&index=${index}&v=${layout.version||0}" target="_blank" rel="noopener noreferrer" aria-label="View full image"><img loading="lazy" decoding="async" referrerpolicy="no-referrer" src="/api/article-image?id=${encodeURIComponent(d.id)}&index=${index}&v=${layout.version||0}" alt="${e(image.alt)}"></a><figcaption><span data-content>${e(image.caption||image.alt)}</span><span class="image-unavailable">Image unavailable. Open the original article to retry.</span><a href="/api/article-image?id=${encodeURIComponent(d.id)}&index=${index}&v=${layout.version||0}" target="_blank" rel="noopener noreferrer">View full image ↗</a></figcaption></figure>`:'').join('');
+ let lastPage;return (live?'<div class="live-edition-label"><span>Live coverage archive</span><span>Times follow the publisher’s time zone</span></div><button type="button" class="text-btn source-index-toggle" data-action="toggle-source-index" aria-expanded="false">Show the publisher’s event index</button>':'')+figures('')+d.paragraphs.map(p=>{const page=p.page&&p.page!==lastPage?`<div class="page-marker caption-5">Original PDF · Page ${p.page}</div>`:'';lastPage=p.page;
  const entry=entryHeaders.get(p.id),index=live?.indexIds.includes(p.id),artifact=live?.hiddenIds.includes(p.id),byline=live?.bylineIds.includes(p.id),caption=live?.captionIds.includes(p.id);
  const kind=byline?'byline':caption?'caption':layout.kinds?.[p.id]||'paragraph',tag=kind==='heading'?'h'+Math.min(6,Math.max(2,layout.headingLevels?.[p.id]||2)):kind==='quote'?'blockquote':'p';
  const original=`<${tag} class="article-text" data-content>${e(p.text)}</${tag}>`;
- return page+(entry?`<header class="live-entry-header"><time data-content datetime="${e(entry.datetime)}">${e(entry.time)}</time>${entry.pinned?'<span>背景概述</span>':''}${entry.author?`<span data-content>${e(entry.author)}</span>`:''}</header>`:'')+`<section class="original-paragraph paragraph-${kind} ${index?'live-index-item':''} ${artifact?'source-artifact':''} ${p.id===highlight?'highlight':''}" id="paragraph-${e(p.id)}">${original}</section>`+figures(p.id);
+ return page+(entry?`<header class="live-entry-header"><time data-content datetime="${e(entry.datetime)}">${e(entry.time)}</time>${entry.pinned?'<span>Background</span>':''}${entry.author?`<span data-content>${e(entry.author)}</span>`:''}</header>`:'')+`<section class="original-paragraph paragraph-${kind} ${index?'live-index-item':''} ${artifact?'source-artifact':''} ${p.id===highlight?'highlight':''}" id="paragraph-${e(p.id)}">${original}</section>`+figures(p.id);
  }).join('');
 }
 async function openReader(id,p=''){
@@ -1240,41 +1223,41 @@ async function fetchArticle(id,force=false){
  }
 }
 function articleSummary(d){
- if(d.pendingFullText)return `<section class="story-summary"><h2>待补全文</h2><button class="text-btn" data-load-article="${e(d.id)}">重新获取正文</button>${d.fullTextError?`<small data-content>${e(d.fullTextError)}</small>`:''}</section>`;
+ if(d.pendingFullText)return `<section class="story-summary"><h2>Awaiting full text</h2><button class="text-btn" data-load-article="${e(d.id)}">Retry full text</button>${d.fullTextError?`<small data-content>${e(uiMessage(d.fullTextError,'Full text unavailable'))}</small>`:''}</section>`;
  const {summary,match,snippet}=summarySource(d)||{};
  const running=db.modelActivities?.some(a=>a.stage==='生成摘要'&&a.documentId===d.id);
- const references=(match?.evidence||[]).map((q,i)=>({number:i+1,docId:match.documentId||d.parentId||d.id,paragraphId:q.paragraphId,text:q.quote,sourceName:d.sourceName,title:d.title}));
+ const references=(match?.evidence||[]).map((q,i)=>({number:i+1,docId:match.documentId||d.parentId||d.id,paragraphId:q.paragraphId,text:q.quote,sourceName:d.sourceName,url:d.url,title:d.title}));
  const body=summary?markdown(summary.text,summary.citations,true):match?markdown(match.summary+references.map(r=>' ['+r.number+']').join(''),references,true):'';
- const pending=running?'生成摘要中':d.summaryState==='queued'?'摘要待生成':'';
- return `<section class="story-summary"><header><h2>摘要</h2>${snippet?'<small>基于订阅节选</small>':''}</header>${body?`<div class="prose" data-content>${body}</div>`:pending?`<small role="status">${pending}</small>`:`<button data-summary-retry="${e(d.id)}" class="text-btn">生成摘要</button>`}</section>`;
+ const pending=running?'Generating summary':d.summaryState==='queued'?'Summary queued':'';
+ return `<section class="story-summary"><header><h2>Summary</h2>${snippet?'<small>Based on the feed excerpt</small>':''}</header>${body?`<div class="prose" data-content>${body}</div>`:pending?`<small role="status">${pending}</small>`:`<button data-summary-retry="${e(d.id)}" class="text-btn">Summarizing story</button>`}</section>`;
 }
 function articleSourceStatus(d){
- if(articleLoadingId===d.id)return `<section class="article-loading"><div role="status"><strong id="article-loading-label">正在读取原网页正文</strong><span>可以先阅读下方的订阅内容。</span></div><div class="article-loading-track" role="progressbar" aria-labelledby="article-loading-label"></div></section>`;
- if(d.kind==='rss')return `<div class="notice"><span>${highlight?'当前引用对应 RSS 原始存档。':'当前展示 RSS 原始内容。'+e(d.fullTextError||'')}</span><button class="text-btn" data-load-article="${e(d.id)}">${highlight?'阅读完整原文':'重试读取原文'}</button></div>`;
- return d.parentId?'<p class="caption-5 muted fulltext-label">网页原文</p>':'';
+ if(articleLoadingId===d.id)return `<section class="article-loading"><div role="status"><strong id="article-loading-label">Loading the original article</strong><span>You can read the feed version below.</span></div><div class="article-loading-track" role="progressbar" aria-labelledby="article-loading-label"></div></section>`;
+ if(d.kind==='rss')return `<div class="notice"><span>${highlight?'This citation points to the archived feed.':'Showing the original feed content. '+e(uiMessage(d.fullTextError,'Full text unavailable'))}</span><button class="text-btn" data-load-article="${e(d.id)}">${highlight?'Read full article':'Retry full article'}</button></div>`;
+ return d.parentId?'<p class="caption-5 muted fulltext-label">Original article</p>':'';
 }
 function renderReader(){
  if(!reader)return;
  const d=reader,panel=$('#reader'),restoreQuery=preserveQuery(panel);
  const readingScroll=panel.dataset.document===d.id?panel.scrollTop:0;
  panel.innerHTML=`<header class="dialog-header reader-header">
-  <span class="title-4">${ic('article')}新闻阅读</span>
-  ${readerReturns.length?'<button class="text-btn" data-action="close-reader">← 返回回答</button>':queryBar('single','追问这篇报道',d.id)}
+  <span class="title-4">${ic('article')}Story reader</span>
+  ${readerReturns.length?'<button class="text-btn" data-action="close-reader">← Back to answer</button>':queryBar('single','Ask about this story',d.id)}
   <div class="actions">
-   ${iconButton(d.saved?'bookmark-simple-fill':'bookmark-simple',d.saved?'取消收藏':'收藏新闻',`data-save="${e(d.id)}" aria-pressed="${!!d.saved}"`)}
-   <a class="icon-btn" href="/api/original?id=${encodeURIComponent(d.id)}" download aria-label="下载原始文件" title="下载原始文件">${ic('download-simple')}</a>
-   <button class="icon-btn" data-action="close-reader" aria-label="关闭新闻">${ic('x')}</button>
+   ${iconButton(d.saved?'bookmark-simple-fill':'bookmark-simple',d.saved?'Unsave story':'Save story',`data-save="${e(d.id)}" aria-pressed="${!!d.saved}"`)}
+   <a class="icon-btn" href="/api/original?id=${encodeURIComponent(d.id)}" download aria-label="Download original file" title="Download original file">${ic('download-simple')}</a>
+   <button class="icon-btn" data-action="close-reader" aria-label="Close story">${ic('x')}</button>
   </div>
  </header>
  <div class="reader-content">
   <h1 class="heading-4"><span data-content>${e(d.title)}</span></h1>
-  <div class="news-meta caption-5"><span><span data-content>${e(d.sourceName)}</span></span>${d.isDemo?'<span class="tag demo">产品示例</span>':''}</div>
-  <div class="reader-meta caption-5 muted">${articleTime('发布时间',d.publishedAt)}${articleTime('采集时间',d.parentCollectedAt||d.collectedAt)}<span>存档 ${e(d.version.slice(0,10))}</span></div>
+  <div class="news-meta caption-5"><span><span data-content>${e(sourceLabel(d.sourceName,d.url))}</span></span>${d.isDemo?'<span class="tag demo">Demo content</span>':''}</div>
+  <div class="reader-meta caption-5 muted">${articleTime('Published',d.publishedAt)}${articleTime('Collected',d.parentCollectedAt||d.collectedAt)}<span>Archived ${e(d.version.slice(0,10))}</span></div>
   ${articleSummary(d)}
   ${articleSourceStatus(d)}
   <div class="original-paragraphs">${originalContent(d)}</div>
-  ${Object.keys(d.smartMatches||{}).length?`<details class="reader-evidence"><summary>项目入选依据</summary>${smartReaderPanel(d,projects())}</details>`:''}
-  ${d.url?`<div class="reader-origin caption-5"><span>原始网址</span><a href="${e(safeURL(d.url))}" target="_blank" rel="noopener noreferrer">${e(d.url)} ${ic('arrow-up-right')}</a></div>`:`<div class="reader-origin caption-5">原始文件：${e(d.originalName)}</div>`}
+  ${Object.keys(d.smartMatches||{}).length?`<details class="reader-evidence"><summary>Why this story matched</summary>${smartReaderPanel(d,projects())}</details>`:''}
+  ${d.url?`<div class="reader-origin caption-5"><span>Original URL</span><a href="${e(safeURL(d.url))}" target="_blank" rel="noopener noreferrer">${e(d.url)} ${ic('arrow-up-right')}</a></div>`:`<div class="reader-origin caption-5">Original file: ${e(d.originalName)}</div>`}
  </div>`;
  restoreQuery();panel.dataset.document=d.id;panel.scrollTop=readingScroll;focusParagraph();
 }
@@ -1290,16 +1273,16 @@ function defaultChatScope(){
  return project?'project:'+project:'all';
 }
 const chatPromptPool=[
- '用三句话概括最重要的信息',
- '最近有哪些值得关注的新进展？',
- '按时间顺序梳理关键事件',
- '哪些人或机构起了关键作用？',
- '各方的主要分歧是什么？',
- '哪些关键数据值得关注？',
- '有哪些实际案例？它们解决了什么问题？',
- '谁会受到影响？具体有什么影响？',
- '哪些事实还需要进一步核实？',
- '哪些问题还没有答案？'
+ 'Summarize the key points in three sentences',
+ 'What are the most important recent developments?',
+ 'Build a timeline of the key events',
+ 'Which people or organizations played a key role?',
+ 'What do the different sides disagree about?',
+ 'Which figures matter most?',
+ 'What are some real-world examples, and what problems did they solve?',
+ 'Who is affected, and how?',
+ 'Which facts need further verification?',
+ 'Which questions remain unanswered?'
 ];
 let promptChatId, welcomePrompts=[];
 function pickChatPrompts(previous){
@@ -1315,22 +1298,22 @@ function chatPrompts(){
  return welcomePrompts;
 }
 let chatStorage,chatStorageBusy=false,chatStorageMessage='',migrationFailed=false,historyRequest=0;
-const chatCopy=(zh,en)=>getLanguage()==='en'?en:zh;
+
 function chatStorageStatus(){
  const failed=chatStorage?.failed.size>0;
- const message=failed?chatCopy('对话尚未保存，请保持页面打开。','Chat not saved. Keep this page open.')
-  :migrationFailed?chatCopy('部分旧对话尚未导入，浏览器原件已保留。','Some chats could not be imported. Browser copies are safe.'):chatStorageMessage;
+ const message=failed?'Chat not saved. Keep this page open.'
+  :migrationFailed?'Some chats could not be imported. Browser copies are safe.':chatStorageMessage;
  const retry=failed?'retry-chat-save':migrationFailed?'retry-chat-import':'';
- return message?`<div class="notice"><span>${e(message)}</span>${retry?`<button class="text-btn" data-action="${retry}" ${chatStorageBusy?'disabled':''}>${chatCopy('重试','Retry')}</button>`:''}</div>`:'';
+ return message?`<div class="notice"><span>${e(message)}</span>${retry?`<button class="text-btn" data-action="${retry}" ${chatStorageBusy?'disabled':''}>Retry</button>`:''}</div>`:'';
 }
 function updateChatStorageStatus(){
  const status=$('[data-chat-storage-status]');
  if(status)status.innerHTML=chatStorageStatus();
- if(chatStorage.failed.size&&!$('#chat').open)toast(chatCopy('对话未保存，请打开聊天重试。','Chat not saved. Open Chat to retry.'));
+ if(chatStorage.failed.size&&!$('#chat').open)toast('Chat not saved. Open Chat to retry.');
 }
 async function flushChatStorage(){
  if(chatBusy||chatStorageBusy){
-  toast(chatCopy('请等待当前聊天操作完成。','Wait for the current chat operation to finish.'));
+  toast('Wait for the current chat operation to finish.');
   return false;
  }
  rememberChat();
@@ -1367,21 +1350,21 @@ async function refreshChatHistory(){
   activateChat(current);historyOpen=true;
  }catch{
   if(request!==historyRequest||!historyOpen)return;
-  chatStorageMessage=chatCopy('无法读取聊天记录，请重试。','Could not load chats. Try again.');
+  chatStorageMessage='Could not load chats. Try again.';
  }
  renderChat();
 }
 async function deleteChat(chat){
  if(chatStorageBusy||pendingChat)return;
- if(!window.confirm(chatCopy('从当前资料库删除此对话及草稿？此操作无法撤销。','Delete this chat and draft from this library? This cannot be undone.')))return;
+ if(!window.confirm('Delete this chat and draft from this library? This cannot be undone.'))return;
  historyRequest++;chatStorageBusy=true;
- chatStorageMessage=chatCopy('正在删除…','Deleting…');
+ chatStorageMessage='Deleting…';
  renderChat();
  try{
   if(!await chatStorage.remove(chat))throw Error();
   forgetChat(chat);chatStorageMessage='';
  }catch{
-  chatStorageMessage=chatCopy('删除失败，请刷新聊天记录后重试。','Could not delete. Refresh history and retry.');
+  chatStorageMessage='Could not delete. Refresh history and retry.';
  }finally{
   chatStorageBusy=false;
   if(historyOpen){renderChat();await refreshChatHistory();}
@@ -1400,15 +1383,15 @@ function inboxChatScope(){
 function resolveChatScope(type,ids){
  if(type==='projects')return {type,ids:[],filters:{subscriptionIds:[...radarProjects].sort(),timeZone:db.preferences.timeZone}};
  if(type==='inbox'){
-  if(q&&searchResults===null){toast('正在检索本地资料…');return;}
+  if(q&&searchResults===null){toast('Searching local sources…');return;}
   return inboxChatScope();
  }
  if(type==='single'&&!ids.length)ids=$('#reader').open&&reader?[reader.id]:[...selected].slice(0,1);
  if(type==='selected')ids=[...selected].sort();
- if(['single','selected'].includes(type)&&!ids.length){toast('请先选择新闻');return;}
+ if(['single','selected'].includes(type)&&!ids.length){toast('Select a story first');return;}
  if(type==='report'){
   const report=selectedReport();
-  if(!report?.documentIds?.length){toast('请先生成报告，或到收件箱选择新闻');return;}
+  if(!report?.documentIds?.length){toast('Generate a brief or select stories in the inbox first');return;}
   return {type,ids:report.documentIds,reportId:report.id};
  }
  return {type,ids};
@@ -1450,7 +1433,7 @@ function activateChat(chat){
  rememberChatPosition(chat);
 }
 function beginChat(scope){
- const chat={id:crypto.randomUUID(),scope,turns:[],draft:scope.type==='selected'?translateUI('比较这些报道的共同事实和分歧'):'',updated:Date.now()};
+ const chat={id:crypto.randomUUID(),scope,turns:[],draft:scope.type==='selected'?'Compare the facts these stories agree on and where they differ.':'',updated:Date.now()};
  conversations.set(chat.id,chat);
  return chat;
 }
@@ -1487,7 +1470,7 @@ function openChat(type='all',ids=[]){
  if(chat)chat.scope=scope;
  activateChat(chat||beginChat(scope));showChat();
 }
-const chatScopes={inbox:'收件箱筛选结果',all:'全部新闻',today:'当天新闻',week:'近 7 天',unread:'未读新闻',favorites:'我的收藏',single:'当前这篇新闻',selected:'已选新闻',report:'本期报刊引用的新闻'};
+const chatScopes={inbox:'Filtered inbox',all:'All news',today:'Today’s news',week:'Past 7 days',unread:'Unread news',favorites:'Saved stories',single:'This story',selected:'Selected stories',report:'This edition’s sources'};
 function availableChatScopes(){
  const choices=['all','today','week','unread','favorites'];
  if(page==='inbox'&&hasInboxFilters())choices.unshift('inbox');
@@ -1502,18 +1485,18 @@ function chatScopeName(k,scope=chatScope){
  if(k==='projects')return projectNames(scope.filters.subscriptionIds);
  if(k==='inbox'&&scope.type==='inbox'){
   const f=scope.filters;
-  return [f.subscriptionIds?projectNames(f.subscriptionIds):projects().find(p=>p.id===f.subscriptionId)?.name||translateUI('收件箱'),translateUI(f.unread?'未读':f.read?'已读':f.saved?'收藏':''),f.publisher,translateUI(f.sourceKind||''),f.smartLabel,[f.from,f.to].filter(Boolean).join(' – '),scope.query,translateUI(scope.count+' 篇新闻')].filter(Boolean).join(' · ');
+  return [f.subscriptionIds?projectNames(f.subscriptionIds):projectLabel(projects().find(p=>p.id===f.subscriptionId))||'Inbox',f.unread?'Unread':f.read?'Read':f.saved?'Saved':'',sourceLabel(f.publisher),translateUI(f.sourceKind||''),f.smartLabel,[f.from,f.to].filter(Boolean).join(' – '),scope.query,storyCount(scope.count)].filter(Boolean).join(' · ');
  }
- if(k.startsWith('project:'))return projects().find(p=>p.id===k.slice(8))?.name||'项目';
+ if(k.startsWith('project:'))return projectLabel(projects().find(p=>p.id===k.slice(8)))||'Projects';
  if(k==='single'&&scope.type===k){
   const story=reader?.id===scope.ids[0]?reader:db.documents.find(d=>d.id===scope.ids[0]);
   if(story)return story.title;
  }
  if(k==='report'&&scope.type===k){
   const edition=db.reports.find(r=>r.id===scope.reportId);
-  if(edition)return edition.templateName+' · '+edition.date;
+  if(edition)return translateUI(edition.templateName)+' · '+edition.date;
  }
- if(k==='selected'&&scope.type===k)return translateUI('已选择 '+scope.ids.length+' 篇新闻');
+ if(k==='selected'&&scope.type===k)return storyCount(scope.ids.length)+' selected';
  return chatScopes[k];
 }
 function chatFilters(){
@@ -1538,9 +1521,9 @@ function queryIntent(text){
 }
 function selectedStoriesPanel(){
  if(chatScope.type!=='selected')return '';
- return `<details class="chat-selection"><summary>查看所选报道</summary><ul>${chatScope.ids.map(id=>{
+ return `<details class="chat-selection"><summary>View selected stories</summary><ul>${chatScope.ids.map(id=>{
   const doc=db.documents.find(d=>d.id===id);
-  return doc?`<li><strong data-content>${e(doc.title)}</strong> <small data-content>${e(doc.sourceName)}</small></li>`:'<li>报道已移除</li>';
+  return doc?`<li><strong data-content>${e(doc.title)}</strong> <small data-content>${e(sourceLabel(doc.sourceName,doc.url))}</small></li>`:'<li>Story removed</li>';
  }).join('')}</ul></details>`;
 }
 function chatHistory(){
@@ -1549,28 +1532,28 @@ function chatHistory(){
 function chatHistoryPanel(){
  const chats=chatHistory();
  const locked=chatStorageBusy||chatBusy?'disabled':'';
- const refresh=iconButton('arrows-clockwise',chatCopy('刷新聊天记录','Refresh history'),'data-action="refresh-chats" '+locked);
+ const refresh=iconButton('arrows-clockwise','Refresh history','data-action="refresh-chats" '+locked);
  const rows=chats.map(c=>{
-  const item=`<button class="chat-history-item" data-conversation="${e(c.id)}"><strong data-content>${e(c.turns[0]?.text||c.draft)}</strong><small><span data-content>${e(translateUI(chatScopeName(c.scope.type,c.scope)))}</span> · <time>${fmt(c.updated,true)}</time>${c===pendingChat?' · '+translateUI('正在生成'):''}</small></button>`;
+  const item=`<button class="chat-history-item" data-conversation="${e(c.id)}"><strong data-content>${e(c.turns[0]?.text||c.draft)}</strong><small><span data-content>${e(chatScopeName(c.scope.type,c.scope))}</span> · <time>${fmt(c.updated,true)}</time>${c===pendingChat?' · '+'Generating':''}</small></button>`;
   const disabled=locked||c.revision==null||chatStorage.failed.has(c)||chatStorage.pending.has(c);
-  return `<div class="chat-history-tools">${item}${iconButton('trash',chatCopy('删除对话','Delete chat'),`data-delete-chat="${e(c.id)}" ${disabled?'disabled':''}`)}</div>`;
+  return `<div class="chat-history-tools">${item}${iconButton('trash','Delete chat',`data-delete-chat="${e(c.id)}" ${disabled?'disabled':''}`)}</div>`;
  }).join('');
- return `<section class="chat-history"><div class="chat-history-tools"><button class="text-btn" data-action="chat-back">${ic('arrow-left')}返回对话</button>${refresh}<button class="text-btn" data-action="new-chat">${ic('plus')}新对话</button></div>${rows||'<p class="muted">暂无聊天记录</p>'}</section>`;
+ return `<section class="chat-history"><div class="chat-history-tools"><button class="text-btn" data-action="chat-back">${ic('arrow-left')}Back to chat</button>${refresh}<button class="text-btn" data-action="new-chat">${ic('plus')}New chat</button></div>${rows||'<p class="muted">No conversations yet</p>'}</section>`;
 }
 function progressSteps(progress){
  const writing=progress.passages>0;
  const first=writing
-  ?translateUI('已找到 '+progress.passages+' 段材料')
-  :translateUI(progress.kind==='search'?'正在搜索原文':'正在检索相关报道');
+  ?'Found '+progress.passages+(progress.passages===1?' passage':' passages')
+  :progress.kind==='search'?'Searching sources':'Finding relevant reporting';
  const step=(state,label)=>`<li data-step="${state}"><span class="chat-step-mark" aria-hidden="true">${state==='done'?ic('check'):''}</span><span>${e(label)}</span></li>`;
- return step(writing?'done':'active',first)+(progress.kind==='ask'?step(writing?'active':'waiting',translateUI(writing?'正在撰写回答':'撰写回答')):'');
+ return step(writing?'done':'active',first)+(progress.kind==='ask'?step(writing?'active':'waiting',writing?'Writing answer':'Write answer'):'');
 }
 function taskTime(started){
  const seconds=Math.max(0,Math.floor((performance.now()-started)/1000));
  return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
 }
 function chatProgressPanel(){
- return `<section class="chat-task"><ol role="status" aria-live="polite" aria-atomic="true" data-chat-steps>${progressSteps(chatProgress)}</ol><span class="chat-task-time" role="timer" aria-live="off"><span>已耗时</span> <time>${taskTime(chatProgress.started)}</time></span></section>`;
+ return `<section class="chat-task"><ol role="status" aria-live="polite" aria-atomic="true" data-chat-steps>${progressSteps(chatProgress)}</ol><span class="chat-task-time" role="timer" aria-live="off"><span>Elapsed</span> <time>${taskTime(chatProgress.started)}</time></span></section>`;
 }
 function updateChatProgress(){
  if(!chatProgress)return;
@@ -1588,30 +1571,30 @@ function updateChatProgress(){
 }
 function chatTurn(m,i){
  if(m.role==='user')return `<div class="chat-user body-6" data-content>${e(m.text)}</div>`;
- if(m.status)return `<article class="chat-answer" role="status">${e(m.text)}</article>`;
+ if(m.status)return `<article class="chat-answer" role="status">${e(uiMessage(m.text))}</article>`;
  let content;
  if(m.search){
-  content=m.results.map(r=>`<button class="chat-search-hit" data-open="${e(r.docId)}" data-paragraph="${e(r.paragraphId)}"><strong data-content>${e(r.title)}</strong><span data-content>${e(r.text.slice(0,180))}</span><small class="caption-5" data-content>${e(r.sourceName)} · ${e(r.paragraphId)} ↗</small></button>`).join('')||'<p class="body-6">当前范围内没有找到匹配材料。</p>';
+  content=m.results.map(r=>`<button class="chat-search-hit" data-open="${e(r.docId)}" data-paragraph="${e(r.paragraphId)}"><strong data-content>${e(r.title)}</strong><span data-content>${e(r.text.slice(0,180))}</span><small class="caption-5" data-content>${e(sourceLabel(r.sourceName,r.url))} · ${e(r.paragraphId)} ↗</small></button>`).join('')||'<p class="body-6">No matching material in this scope.</p>';
  }else{
-  content=`<div class="prose" data-content>${markdown(m.text,m.citations||[],true,{chat:true})}</div>${m.warning?warning(m.warning):''}`;
+  content=`<div class="prose" data-content>${markdown(m.evidenceCount===0?uiMessage(m.text,'No matching evidence found.'):m.text,m.citations||[],true,{chat:true})}</div>${m.warning?warning(uiMessage(m.warning)):''}`;
  }
- return `<article class="chat-answer" data-answer="${i}"><span class="caption-3 muted">${m.search?'检索结果':'根据本地资料回答'}</span>${content}<button class="text-btn" data-export-chat="${i}">${ic('download-simple')}导出结果</button></article>`;
+ return `<article class="chat-answer" data-answer="${i}"><span class="caption-3 muted">${m.search?'Search results':'Answer based on your sources'}</span>${content}<button class="text-btn" data-export-chat="${i}">${ic('download-simple')}Export result</button></article>`;
 }
 function renderChat(){
  const busy=chatBusy&&pendingChat===activeChat;
- const header=`<header class="dialog-header"><span class="heading-6">${ic('chat-circle-dots')}${historyOpen?'聊天记录':'聊天查询'}</span><div class="actions">${historyOpen?'':'<button class="text-btn" data-action="chat-history">历史记录</button>'}<button class="icon-btn" data-action="close-chat" aria-label="关闭聊天">${ic('x')}</button></div></header>`+(chatStorage?`<div role="status" data-chat-storage-status>${chatStorageStatus()}</div>`:'');
+ const header=`<header class="dialog-header"><span class="heading-6">${ic('chat-circle-dots')}${historyOpen?'Chat history':'Research'}</span><div class="actions">${historyOpen?'':'<button class="text-btn" data-action="chat-history">History</button>'}<button class="icon-btn" data-action="close-chat" aria-label="Close research">${ic('x')}</button></div></header>`+(chatStorage?`<div role="status" data-chat-storage-status>${chatStorageStatus()}</div>`:'');
  const panel=$('#chat');
  if(historyOpen){panel.innerHTML=header+chatHistoryPanel();return;}
- panel.innerHTML=header+`<div class="chat-layout"><div class="chat-filters"><label><span>查询范围</span><select id="chat-scope" ${busy?'disabled':''}>${availableChatScopes().map(k=>`<option ${(k.startsWith('project:')||(['inbox','single','report'].includes(k)&&k===chatScope.type))?'data-content':''} value="${e(k)}" ${k===chatScope.type?'selected':''}>${e(chatScopeName(k))}</option>`).join('')}</select></label>${selectedStoriesPanel()}</div>
- <div class="chat-messages" id="chat-messages">${chatTurns.length?chatTurns.map(chatTurn).join(''):`<div class="chat-welcome">${chatPrompts().map(p=>`<button class="chat-prompt" data-chat-fill="${e(p)}">${tr(p)}${ic('arrow-up-left')}</button>`).join('')}</div>`}${busy?chatProgressPanel():''}</div>
- <form id="chat-form" class="chat-composer"><textarea id="chat-query" rows="2" placeholder="搜索报道或提问…" aria-label="聊天查询内容" ${chatBusy?'disabled':''}>${e(draftChat)}</textarea><div>${chatBusy&&!busy?'<button type="button" class="text-btn" data-action="running-chat">返回进行中的对话</button>':busy?'<button type="button" class="btn secondary small" data-action="stop-chat">停止</button>':`<button type="submit" class="btn primary small" aria-label="发送" title="发送">${ic('arrow-up')}</button>`}</div></form></div>`;
+ panel.innerHTML=header+`<div class="chat-layout"><div class="chat-filters"><label><span>Search scope</span><select id="chat-scope" ${busy?'disabled':''}>${availableChatScopes().map(k=>`<option ${(k.startsWith('project:')||(['inbox','single','report'].includes(k)&&k===chatScope.type))?'data-content':''} value="${e(k)}" ${k===chatScope.type?'selected':''}>${e(chatScopeName(k))}</option>`).join('')}</select></label>${selectedStoriesPanel()}</div>
+ <div class="chat-messages" id="chat-messages">${chatTurns.length?chatTurns.map(chatTurn).join(''):`<div class="chat-welcome">${chatPrompts().map(p=>`<button class="chat-prompt" data-chat-fill="${e(p)}">${e(p)}${ic('arrow-up-left')}</button>`).join('')}</div>`}${busy?chatProgressPanel():''}</div>
+ <form id="chat-form" class="chat-composer"><textarea id="chat-query" rows="2" placeholder="Search stories or ask a question…" aria-label="Research query" ${chatBusy?'disabled':''}>${e(draftChat)}</textarea><div>${chatBusy&&!busy?'<button type="button" class="text-btn" data-action="running-chat">Return to active chat</button>':busy?'<button type="button" class="btn secondary small" data-action="stop-chat">Stop</button>':`<button type="submit" class="btn primary small" aria-label="Send" title="Send">${ic('arrow-up')}</button>`}</div></form></div>`;
 }
 async function sendChat(){
  const field=$('#chat-query'),text=field?.value.trim();
  if(!text||chatBusy)return;
- if(chatScope.type==='inbox'&&chatScope.query&&!chatScope.ids.length)return toast('当前范围内没有找到匹配材料。');
+ if(chatScope.type==='inbox'&&chatScope.query&&!chatScope.ids.length)return toast('No matching material in this scope.');
  const intent=queryIntent(text);
- if(intent.kind==='ask'&&!profileID())return toast('请先在设置中添加模型连接');
+ if(intent.kind==='ask'&&!profileID())return toast('Add a model connection in Settings first');
  const history=chatTurns.filter(m=>!m.search&&!m.status).map(m=>({role:m.role,content:m.text}));
  const chat=activeChat,filters=chatFilters();
  chatTurns.push({role:'user',text,search:intent.kind==='search'});
@@ -1631,7 +1614,7 @@ async function sendChat(){
    chat.turns.push({role:'assistant',...result});
   }
  }catch(err){
-  chat.turns.push({role:'assistant',status:true,text:err.name==='AbortError'?'本次查询已停止。':'查询未完成：'+err.message});
+  chat.turns.push({role:'assistant',status:true,text:err.name==='AbortError'?'Query stopped.':'Query failed: '+uiMessage(err)});
  }finally{
   clearInterval(chatClock);chatProgress=null;pendingChat=null;chatBusy=false;chat.updated=Date.now();saveChat(chat);paintModelLamp();
   if(historyOpen){renderChat();return;}
@@ -1658,17 +1641,17 @@ function inboxOverview(list){
  const stories=coverageStories(list);
  const progress=projectUI.inboxProgress(stories,db.summaryProcessed);
  const checked=selected.size?stories.filter(d=>selected.has(d.id)).length:0;
- const selectAll=stories.length?`<input id="inbox-select-all" type="checkbox" data-action="select-visible" aria-label="全选当前报道" ${checked===stories.length?'checked':checked?'data-partial':''}>`:'';
- const count=searching?'正在检索':stories.length+' 篇新闻';
- const ask=`<button class="text-btn" data-inbox-chat>${ic('chat-circle-dots')}${hasInboxFilters()?'向筛选结果提问':subscriptionFilter?'向这个项目提问':'向收件箱提问'}</button>`;
+ const selectAll=stories.length?`<input id="inbox-select-all" type="checkbox" data-action="select-visible" aria-label="Select all matching stories" ${checked===stories.length?'checked':checked?'data-partial':''}>`:'';
+ const count=searching?'Searching':storyCount(stories.length);
+ const ask=`<button class="text-btn" data-inbox-chat>${ic('chat-circle-dots')}${hasInboxFilters()?'Ask about these results':subscriptionFilter?'Ask about this project':'Ask about the inbox'}</button>`;
  const next=subscriptionFilter?projectUI.nextCollection(projects().find(p=>p.id===subscriptionFilter),db.preferences?.timeZone):'';
  const bulk=selected.size?`<div class="selection-bar">
-  <span>已选择 ${selected.size} 篇新闻</span>
-  <button class="text-btn" data-action="save-selection">${ic('bookmark-simple')}收藏所选</button>
-  <button class="text-btn" data-action="new-briefing">新建简报</button>
-  <button class="text-btn" ${selected.size===1?`data-chat-doc="${e([...selected][0])}"`:'data-chat="selected"'}>${ic('chat-circle-dots')}${selected.size===1?'追问这篇报道':'比较报道'}</button>
-  ${checked===selected.size?`<button class="text-btn inbox-delete-selected" data-action="delete-selected">${ic('trash')}删除所选</button>`:''}
-  <button class="text-btn" data-action="clear-selection">取消选择</button>
+  <span>${storyCount(selected.size)} selected</span>
+  <button class="text-btn" data-action="save-selection">${ic('bookmark-simple')}Save selected</button>
+  <button class="text-btn" data-action="new-briefing">New briefing</button>
+  <button class="text-btn" ${selected.size===1?`data-chat-doc="${e([...selected][0])}"`:'data-chat="selected"'}>${ic('chat-circle-dots')}${selected.size===1?'Ask about this story':'Compare stories'}</button>
+  ${checked===selected.size?`<button class="text-btn inbox-delete-selected" data-action="delete-selected">${ic('trash')}Delete selected</button>`:''}
+  <button class="text-btn" data-action="clear-selection">Clear selection</button>
  </div>`:'';
  return `<div class="list-summary">
   <div class="inbox-summary-facts">
@@ -1679,7 +1662,7 @@ function inboxOverview(list){
    ${next}
   </div>
   <div class="inbox-summary-actions">${bulk}${!selected.size?ask:''}
-   ${subscriptionFilter||hasInboxFilters()?'<button class="text-btn" data-action="clear-filters">清除筛选</button>':''}
+   ${subscriptionFilter||hasInboxFilters()?'<button class="text-btn" data-action="clear-filters">Clear filters</button>':''}
   </div>
  </div>
  <div id="inbox-coverage" ${coverageOpen&&progress?'':'hidden'}>${progress?.details||''}</div>`;
@@ -1688,7 +1671,7 @@ async function retryIncomplete(button){
  const stories=projectUI.inboxRetryStories(coverageStories(inboxList()));
  if(!stories.length)return;
  await guarded(button,async()=>{
-  button.textContent=translateUI('正在提交…');
+  button.textContent='Submitting…';
   const {queued}=await api('documents/retry-incomplete',{ids:stories.map(d=>d.id),projectId:subscriptionFilter});
   const previous=db.documents,before=newsSnapshot();
   await load();
@@ -1696,7 +1679,7 @@ async function retryIncomplete(button){
    if(before===newsSnapshot())refreshSummaryStates(previous);
    else renderInboxResults();
   }
-  toast(queued?'已提交重试 '+queued+' 篇':'暂无需要重试的任务');
+  toast(queued?storyCount(queued)+' submitted for retry':'No unfinished tasks to retry');
  });
 }
 function showFailedArticles(project){
@@ -1704,12 +1687,12 @@ function showFailedArticles(project){
  const failed=scope.filter(d=>projectUI.articleStatus(d)==='failed');
  if(!failed.length)return;
  openModal('failed-articles',`<section class="failed-articles">
- <p class="caption-5 muted">移出后，所有项目都会自动过滤相同链接的报道。</p>
+ <p class="caption-5 muted">All projects will skip these links after removal.</p>
  ${failed.map(d=>`<article><strong data-content>${e(d.title)}</strong>
- <div class="caption-5 muted" data-content>${e(d.sourceName)} · ${e(d.fullTextError)}</div>
- <button class="text-btn" data-exclude-failed="${e(d.id)}">移出收件箱</button></article>`).join('')}
- <div class="actions">${failed.length>1?`<button class="btn secondary danger" data-exclude-failed="all"><span>全部移出收件箱</span> (${failed.length})</button>`:''}</div>
- </section>`,'正文下载失败');
+ <div class="caption-5 muted" data-content>${e(sourceLabel(d.sourceName,d.url))} · ${e(uiMessage(d.fullTextError,'Full text unavailable'))}</div>
+ <button class="text-btn" data-exclude-failed="${e(d.id)}">Remove from inbox</button></article>`).join('')}
+ <div class="actions">${failed.length>1?`<button class="btn secondary danger" data-exclude-failed="all"><span>Remove all from inbox</span> (${failed.length})</button>`:''}</div>
+ </section>`,'Full text unavailable');
 }
 async function excludeFailed(button){
  const group=button.closest('.failed-articles');
@@ -1717,9 +1700,8 @@ async function excludeFailed(button){
   ?[...group.querySelectorAll('article [data-exclude-failed]')].map(b=>b.dataset.excludeFailed)
   :[button.dataset.excludeFailed];
  const name=ids.length===1?db.documents.find(d=>d.id===ids[0])?.title:'';
- const message=getLanguage()==='en'
-  ?`Remove ${name?'“'+name+'”':ids.length+' stories'} from the inbox? All projects will skip these links in future collections.`
-  :`确认将${name?'《'+name+'》':ids.length+' 篇报道'}移出收件箱？以后所有项目都会自动过滤相同链接。`;
+ const message=`Remove ${name?'“'+name+'”':ids.length+' stories'} from the inbox? All projects will skip these links in future collections.`;
+
  if(!window.confirm(message))return;
  await guarded(button,async()=>{
   try{
@@ -1731,7 +1713,7 @@ async function excludeFailed(button){
    await load();render();
    if(page==='inbox'&&q)await runSearch();
   }
-  toast(translateUI('已移出收件箱并开启自动过滤'));
+  toast('Removed from inbox. Matching links will be skipped.');
  });
 }
 function renderInboxResults(){
@@ -1750,18 +1732,18 @@ function openEditionDeletion(editionId){
  openModal('delete-edition',`<section class="delete-confirm body-6">
   <h3 data-content>${e(task.name)}</h3>
   <p data-content>${e(editionLabel(editions,report,task))}</p>
-  <p class="edition-impact">只删除这个版本，其他版本、生成设置和收件箱新闻都会保留。</p>
+  <p class="edition-impact">Only this edition will be deleted. Other editions, generation settings and inbox stories will be kept.</p>
   <p class="form-error" role="alert"></p>
-  <footer class="dialog-footer"><span class="cleanup-impact caption-5">此操作无法撤销</span>
-   <button type="button" class="btn secondary" data-action="close-modal" autofocus>取消</button>
-   <button type="button" class="btn secondary danger" data-confirm-edition-delete="${e(report.id)}" data-task="${e(task.id)}">删除本版</button>
+  <footer class="dialog-footer"><span class="cleanup-impact caption-5">This cannot be undone</span>
+   <button type="button" class="btn secondary" data-action="close-modal" autofocus>Cancel</button>
+   <button type="button" class="btn secondary danger" data-confirm-edition-delete="${e(report.id)}" data-task="${e(task.id)}">Delete this edition</button>
   </footer>
- </section>`,'删除本版');
+ </section>`,'Delete this edition');
 }
 function openDeletionDialog(kind,item){
- const project=kind==='project',title=project?'删除项目':'删除简报任务';
+ const project=kind==='project',title=project?'Delete project':'Delete briefing task';
  const action=project?'data-confirm-delete-project':'data-confirm-briefing-delete';
- const description=project?'将停止采集并清除采集记录。仅关联此项目的简报会停止生成，历史简报保留。':'将停止生成并删除这份简报的全部版本。采集项目和模板会保留。';
+ const description=project?'Collection will stop and collection history will be cleared. Briefings linked only to this project will stop. Past editions will be kept.':'Generation will stop and all editions of this briefing will be deleted. Projects and templates will be kept.';
  const linked=project?[item.id]:item.projectDeleted?[]:briefingProjectIds(item);
  // Pin what the user sees even if a background refresh replaces db.documents.
  const rows=docs().filter(d=>linked.some(id=>d.smartMatches?.[id]));
@@ -1769,22 +1751,22 @@ function openDeletionDialog(kind,item){
   const count=rows.filter(d=>d.smartMatches[p.id]).length;
   if(!count)return '';
   return `<label class="cleanup-option"><input type="checkbox" name="cleanupProject" value="${e(p.id)}">
-   ${project?'<span>同时删除该项目的收件箱新闻</span>':`<span data-content>${e(p.name)}</span>`}
-   <small>${count} 篇</small></label>`;
+   ${project?'<span>Also delete this project’s inbox stories</span>':`<span data-content>${e(projectLabel(p))}</span>`}
+   <small>${storyCount(count)}</small></label>`;
  }).join('');
  openModal('delete-'+kind,`<section class="delete-confirm body-6">
   <h3 data-content>${e(item.name)}</h3><p>${description}</p>
   ${options?`<div class="cleanup-options">
-   ${project?'':'<p><strong>同时删除项目下的收件箱新闻</strong></p><p class="caption-5 muted">勾选后将删除该项目的全部历史新闻，包括简报范围外的报道。</p>'}
+   ${project?'':'<p><strong>Also delete inbox stories by project</strong></p><p class="caption-5 muted">This includes stories outside the coverage period of the briefing.</p>'}
    ${options}
    <div class="cleanup-shared" hidden>
-    <label class="cleanup-option"><input type="checkbox" name="includeShared"><span>包括与其他项目共享的新闻</span><small></small></label>
-    <p class="caption-5">勾选后，这些新闻也会从其他项目中删除。</p>
+    <label class="cleanup-option"><input type="checkbox" name="includeShared"><span>Include stories shared with other projects</span><small></small></label>
+    <p class="caption-5">This also removes these stories from the other projects.</p>
    </div>
   </div>`:''}
   <p class="form-error" role="alert"></p>
   <footer class="dialog-footer"><div class="cleanup-impact caption-5" role="status"></div>
-   <button type="button" class="btn secondary" data-action="close-modal">取消</button>
+   <button type="button" class="btn secondary" data-action="close-modal">Cancel</button>
    <button type="button" class="btn secondary danger" ${action}="${e(item.id)}">${title}</button></footer>
  </section>`,title);
  const panel=$('#modal .delete-confirm'),confirm=panel.querySelector('['+action+']');
@@ -1795,7 +1777,7 @@ function openDeletionDialog(kind,item){
   if(sharedBox){
    if(event?.target!==sharedBox)sharedBox.checked=false;
    panel.querySelector('.cleanup-shared').hidden=!shared.length;
-   panel.querySelector('.cleanup-shared small').textContent=shared.length+' 篇';
+   panel.querySelector('.cleanup-shared small').textContent=storyCount(shared.length);
   }
   const includeShared=!!sharedBox?.checked;
   const affected=includeShared?exclusive.concat(shared):exclusive;
@@ -1803,8 +1785,8 @@ function openDeletionDialog(kind,item){
   confirm.inboxCleanup=affected.length?{projectIds,includeShared,storyIds:affected.map(d=>d.id)}:undefined;
   const impact=panel.querySelector('.cleanup-impact');
   impact.classList.toggle('deleting',!!affected.length);
-  impact.innerHTML=affected.length?`<strong>将删除 ${affected.length} 篇新闻</strong>${saved?`<span>含 ${saved} 篇收藏</span>`:''}`:'<span>收件箱新闻将保留</span>';
-  impact.insertAdjacentHTML('beforeend','<span>此操作无法撤销</span>');
+  impact.innerHTML=affected.length?`<strong>${storyCount(affected.length)} will be deleted</strong>${saved?`<span>Including ${saved} saved</span>`:''}`:'<span>Inbox stories will be kept</span>';
+  impact.insertAdjacentHTML('beforeend','<span>This cannot be undone</span>');
  }
  panel.addEventListener('change',update);
  update();
@@ -1817,30 +1799,30 @@ async function confirmDeletion(button,path,id){
   const result=await api(path,{id,inboxCleanup});
   if(inboxCleanup){
    searchSeq++;searchResults=null;
-   const message=path==='projects/delete'?'项目已删除':'简报已删除';
-   return message+'，已删除 '+result.removed+' 篇新闻';
+   const message=path==='projects/delete'?'Project deleted':'Briefing deleted';
+   return message+' · '+storyCount(result.removed)+' removed';
   }
-  return path==='projects/delete'?'项目已删除':'简报已删除';
- }catch(err){error.textContent=err.message;}
+  return path==='projects/delete'?'Project deleted':'Briefing deleted';
+ }catch(err){error.textContent=uiMessage(err);}
 }
 async function deleteInboxStories(ids){
  const stories=db.documents.filter(d=>ids.has(d.id)&&!d.deletedAt);
  if(!stories.length)return;
- const english=document.documentElement.lang==='en';
+
  const message=stories.length===1
-  ?(english?`Delete “${stories[0].title}”?`:`删除《${stories[0].title}》？`)
-  :(english?`Delete ${stories.length} selected stories?`:`删除选中的 ${stories.length} 篇新闻？`);
+  ?`Delete “${stories[0].title}”?`
+  :`Delete ${stories.length} selected stories?`;
  if(!window.confirm(message))return;
  await api('documents/delete',{ids:stories.map(d=>d.id)});
  for(const id of ids)selected.delete(id);saveInboxDraft();searchSeq++;searchResults=null;
  await load();render();
  if(page==='inbox'&&q)await runSearch();
- toast(translateUI('新闻已删除'));
+ toast('Stories deleted');
 }
-async function toggleSave(id){const d=db.documents.find(d=>d.id===id);if(!d)return;await api('documents/update',{id,saved:!d.saved});d.saved=!d.saved;const owner=d.parentId||d.id;db.documents.filter(x=>x.id===owner||x.parentId===owner).forEach(x=>x.saved=d.saved);if(reader&&(reader.id===owner||reader.parentId===owner))reader.saved=d.saved;if(readFilter==='saved'&&!d.saved){selected.delete(owner);saveInboxDraft();if(q)searchResults=null;}render();if(page==='inbox'&&readFilter==='saved'&&q)runSearch();if($('#reader').open)renderReader();toast(d.saved?'已加入收藏夹':'已取消收藏');}
+async function toggleSave(id){const d=db.documents.find(d=>d.id===id);if(!d)return;await api('documents/update',{id,saved:!d.saved});d.saved=!d.saved;const owner=d.parentId||d.id;db.documents.filter(x=>x.id===owner||x.parentId===owner).forEach(x=>x.saved=d.saved);if(reader&&(reader.id===owner||reader.parentId===owner))reader.saved=d.saved;if(readFilter==='saved'&&!d.saved){selected.delete(owner);saveInboxDraft();if(q)searchResults=null;}render();if(page==='inbox'&&readFilter==='saved'&&q)runSearch();if($('#reader').open)renderReader();toast(d.saved?'Story saved':'Story removed from saved stories');}
 
 function download(name,text){const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
-function exportResult(result,title){let text=`# ${title}\n\n${result.text||''}\n\n## 原始引用\n\n`;text+=(result.citations||[]).map(c=>`[${c.number}] ${c.title} — ${c.sourceName}\n${c.page?'第 '+c.page+' 页，':''}段落 ${c.paragraphId}\n本机存档：${location.origin}/#doc=${c.docId}&p=${c.paragraphId}\n原始地址：${c.url||'本地文件'}\n选段：${c.text}\n`).join('\n');download(title+'.md',text);}
+function exportResult(result,title){let text=`# ${title}\n\n${result.text||''}\n\n## Citations\n\n`;text+=(result.citations||[]).map(c=>`[${c.number}] ${c.title} — ${sourceLabel(c.sourceName,c.url)}\n${c.page?'Page '+c.page+', ':''}Paragraph ${c.paragraphId}\nLocal copy: ${location.origin}/#doc=${c.docId}&p=${c.paragraphId}\nOriginal URL: ${c.url||'Local file'}\nExcerpt: ${c.text}\n`).join('\n');download(title+'.md',text);}
 async function guarded(button,fn){const label=button.innerHTML;button.disabled=true;try{return await fn();}finally{if(button.isConnected){button.disabled=false;button.innerHTML=label;}}}
 function inboxDraftKey(){
  return libraryKey('newstrack-inbox:'+inboxHash(readFilter));
@@ -1907,13 +1889,13 @@ document.addEventListener('click',async event=>{
    const row=b.closest('[data-review-project]'),info=row.dataset;
    const input={id:info.reviewProject,runId:info.reviewRun,type:info.reviewType,url:info.reviewUrl};
    await guarded(b,async()=>{
-    const status=row.querySelector('[role=status]');status.textContent='正在处理…';
+    const status=row.querySelector('[role=status]');status.textContent='Working…';
     try{
      if(b.dataset.reviewAction==='suggest'){
       const suggestion=await api('projects/suggest-rule',{...input,language:document.documentElement.lang});
-      openModal('rule',`<form id="rule-feedback" data-project="${e(input.id)}" data-revision="${suggestion.revision}"><label class="field">当前规则<textarea readonly>${e(suggestion.previous)}</textarea></label><label class="field">建议规则<textarea name="rule" maxlength="500" rows="4" required>${e(suggestion.proposal)}</textarea></label><p class="form-error" role="alert"></p><footer class="dialog-footer"><button type="button" class="btn secondary" data-action="close-modal">跳过</button><button class="btn primary">同意并保存</button></footer></form>`,'调整项目规则');status.textContent='';
-     }else{await api('projects/outcome',{...input,action:b.dataset.reviewAction});await load();render();toast(translateUI('已加入收件箱'));}
-    }catch(err){status.textContent=err.message;}
+      openModal('rule',`<form id="rule-feedback" data-project="${e(input.id)}" data-revision="${suggestion.revision}"><label class="field">Current rule<textarea readonly>${e(suggestion.previous)}</textarea></label><label class="field">Suggested rule<textarea name="rule" maxlength="500" rows="4" required>${e(suggestion.proposal)}</textarea></label><p class="form-error" role="alert"></p><footer class="dialog-footer"><button type="button" class="btn secondary" data-action="close-modal">Skip</button><button class="btn primary">Apply this change</button></footer></form>`,'Review project rule');status.textContent='';
+     }else{await api('projects/outcome',{...input,action:b.dataset.reviewAction});await load();render();toast('Added to inbox');}
+    }catch(err){status.textContent=uiMessage(err);}
    });return;
   }
   if(b.dataset.runStories){
@@ -1921,9 +1903,9 @@ document.addEventListener('click',async event=>{
    const run=[project?.currentRun,...(project?.history||[])].find(r=>r?.id===b.dataset.runStories);
    if(!run)return;
    const type=b.dataset.runKind,stories=runStories(db,project,run,type);
-   const title=type==='accepted'?'本轮新增':'本轮更新';
+   const title=type==='accepted'?'Added this run':'Updated this run';
    const list=stories.map(d=>`<li><button class="text-btn" data-open="${e(d.id)}" data-content>${e(d.title)}</button></li>`).join('');
-   openModal('run-stories',`${run.documentIds?.[type]?'':'<p class="caption-5 muted">按项目归档时间匹配</p>'}${list?`<ul class="run-story-list">${list}</ul>`:'<p>没有可打开的归档报道。</p>'}`,title);
+   openModal('run-stories',`${run.documentIds?.[type]?'':'<p class="caption-5 muted">Matched by project archive time</p>'}${list?`<ul class="run-story-list">${list}</ul>`:'<p>No archived stories are available to open.</p>'}`,title);
    return;
   }
   if(b.hasAttribute('data-outcome')){setOutcomeExpanded(b,b.getAttribute('aria-expanded')!=='true');return;}
@@ -1989,7 +1971,7 @@ document.addEventListener('click',async event=>{
     const error=b.closest('.delete-confirm').querySelector('.form-error');
     error.textContent='';
     try{await api('briefings/delete-edition',{id,editionId});}
-    catch(err){error.textContent=err.message;return;}
+    catch(err){error.textContent=uiMessage(err);return;}
     if(b.isConnected)$('#modal').close();
     await load();
     if(page==='report'&&activeBriefing===id&&(deletingCurrent||!taskEditions(id).length)){
@@ -2000,7 +1982,7 @@ document.addEventListener('click',async event=>{
      }
      else openBriefing();
     }else render();
-    toast(translateUI('已删除本版'));
+    toast('Edition deleted');
    });
    return;
   }
@@ -2051,9 +2033,9 @@ document.addEventListener('click',async event=>{
   }
   if(b.dataset.save){await toggleSave(b.dataset.save);return;}
   if(b.dataset.summaryRetry){await api('documents/summary-retry',{id:b.dataset.summaryRetry});reader=await api('document?id='+encodeURIComponent(b.dataset.summaryRetry));renderReader();return;}
-  if(b.dataset.copyCite){await navigator.clipboard.writeText(`${location.origin}/#doc=${reader.id}&p=${b.dataset.copyCite}`);toast('已复制可定位的原文引用');return;}
-  if(b.dataset.chatFill){$('#chat-query').value=translateUI(b.dataset.chatFill);$('#chat-query').focus();return;}
-  if(b.dataset.exportChat!==undefined){const m=chatTurns[Number(b.dataset.exportChat)];exportResult(m.search?{text:m.results.map(r=>r.title+' ['+r.number+']').join('\n\n'),citations:m.results}:m,'聊天研究');return;}
+  if(b.dataset.copyCite){await navigator.clipboard.writeText(`${location.origin}/#doc=${reader.id}&p=${b.dataset.copyCite}`);toast('Source passage link copied');return;}
+  if(b.dataset.chatFill){$('#chat-query').value=b.dataset.chatFill;$('#chat-query').focus();return;}
+  if(b.dataset.exportChat!==undefined){const m=chatTurns[Number(b.dataset.exportChat)];exportResult(m.search?{text:m.results.map(r=>r.title+' ['+r.number+']').join('\n\n'),citations:m.results}:m,'Chat research');return;}
   const a=b.dataset.action;
 
   if(a==='toggle-source-index'){const expanded=b.getAttribute('aria-expanded')!=='true';b.setAttribute('aria-expanded',String(expanded));b.closest('.original-paragraphs').classList.toggle('show-source-index',expanded);}
@@ -2077,7 +2059,7 @@ document.addEventListener('click',async event=>{
    const options=await api('storage');
    const active=options.offline?await api('storage',{action:'retry',id:options.id}):options;
    if(active.libraryId===db.storage?.libraryId)db.storage=active;
-   if(chatStorage?.unsaved&&!await flushChatStorage())return toast('请先保存尚未写入的聊天记录。');
+   if(chatStorage?.unsaved&&!await flushChatStorage())return toast('Please save pending chats first.');
    location.reload();return;
   }
   if(b.dataset.storageAction){
@@ -2103,7 +2085,7 @@ document.addEventListener('click',async event=>{
   if(a==='rename-briefing'){
    const task=briefingTasks().find(t=>t.id===(b.dataset.task||activeBriefing));
    if(!task)return;
-   openModal('rename-briefing',`<form id="briefing-rename-form" data-task="${e(task.id)}"><label class="field">简报名称<input name="name" value="${e(task.name)}" maxlength="150" required></label><p class="form-error" role="alert"></p><footer class="dialog-footer"><button type="button" class="btn secondary" data-action="close-modal">取消</button><button class="btn primary" type="submit">保存</button></footer></form>`,'修改简报名称');
+   openModal('rename-briefing',`<form id="briefing-rename-form" data-task="${e(task.id)}"><label class="field">Briefing name<input name="name" value="${e(task.name)}" maxlength="150" required></label><p class="form-error" role="alert"></p><footer class="dialog-footer"><button type="button" class="btn secondary" data-action="close-modal">Cancel</button><button class="btn primary" type="submit">Save</button></footer></form>`,'Rename briefing');
    const field=$('#briefing-rename-form').elements.name;
    field.focus();field.select();return;
   }
@@ -2118,7 +2100,7 @@ document.addEventListener('click',async event=>{
   if(a==='briefing-schedule'){const t=briefingTasks().find(t=>t.id===activeBriefing);if(t.legacy)scheduleModal();else showBriefingForm(t);return;}
   if(a==='control-briefing'){
    const action=b.dataset.command,id=activeBriefing,jobId=b.dataset.run;
-   if(action==='stop'&&!window.confirm(translateUI('停止本轮生成并丢弃未完成的草稿？已发布的简报和定时设置会保留。')))return;
+   if(action==='stop'&&!window.confirm('Stop this run and discard its draft? Published briefings and schedule settings will be kept.'))return;
    await guarded(b,async()=>{
     try{await api('briefings/control',{id,jobId,action});}
     finally{await load();render();}
@@ -2162,7 +2144,7 @@ document.addEventListener('click',async event=>{
    return;
   }
   if(a==='clear-filters'){publisherFilter='';setInboxProjects([]);smartLabel='';q='';from='';to='';readFilter='all';history.replaceState(null,'',inboxHash(readFilter));selected.clear();saveInboxDraft();searchResults=null;searchSeq++;render();}
-  if(a==='save-selection'){for(const id of selected)await api('documents/update',{id,saved:true});await load();render();toast('所选新闻已加入收藏夹');}
+  if(a==='save-selection'){for(const id of selected)await api('documents/update',{id,saved:true});await load();render();toast('Selected stories saved');}
  }catch(err){toast(err.message);}
 });
 document.addEventListener('submit',async event=>{
@@ -2180,23 +2162,23 @@ document.addEventListener('submit',async event=>{
   if(form.id==='rule-feedback'){await guarded(submit,async()=>{await api('projects/apply-rule',{id:form.dataset.project,revision:Number(form.dataset.revision),rule:form.elements.rule.value,consent:true});await load();$('#modal').close();render();});return;}
   if(form.id==='project-form'){
    const step=Number(form.dataset.step),payload=projectUI.readDraft(form);
-   if(step===0&&!payload.name){form.elements.name.focus();throw new Error('请填写项目名称');}
+   if(step===0&&!payload.name){form.elements.name.focus();throw new Error('Enter a project name.');}
    if(step===1){
     const custom=form.querySelector('[data-source-panel="custom"]'),input=custom.querySelector('[data-url-input]');
     if(input.readOnly)return;
     if(input.value.trim()){
      if(custom.hidden)form.querySelector('[data-source-tab="custom"]').click();
      const status=custom.querySelector('[data-url-status]');
-     if(!status.textContent)status.textContent=translateUI('请先验证或移除待添加的网址');
+     if(!status.textContent)status.textContent='Check or remove the pending URLs first.';
      input.focus();return;
     }
    }
-   if(step===1&&!(payload.spec.feeds.length||payload.spec.sites.length))throw new Error('请至少选择一种采集渠道');
-   if(step===1&&['feeds','sites'].some(name=>form.querySelectorAll('.custom-source input[name="'+name+'"]').length>40))throw new Error('每个项目最多添加 40 个自定义 RSS 和 40 个自定义网站');
-   if(step===1)for(const v of [...payload.spec.feeds,...payload.spec.sites]){let valid=false;try{valid=['http:','https:'].includes(new URL(v).protocol);}catch{}if(!valid)throw new Error('请输入完整的 HTTP 或 HTTPS 网址');}
+   if(step===1&&!(payload.spec.feeds.length||payload.spec.sites.length))throw new Error('Choose at least one channel');
+   if(step===1&&['feeds','sites'].some(name=>form.querySelectorAll('.custom-source input[name="'+name+'"]').length>40))throw new Error('Each project supports up to 40 custom RSS feeds and 40 custom websites.');
+   if(step===1)for(const v of [...payload.spec.feeds,...payload.spec.sites]){let valid=false;try{valid=['http:','https:'].includes(new URL(v).protocol);}catch{}if(!valid)throw new Error('Enter a complete HTTP or HTTPS URL');}
    if(step===2&&!payload.spec.keywords){
     form.elements.keywords.focus();
-    throw new Error('请填写关键词或具体需求');
+    throw new Error('Enter keywords or a specific request.');
    }
    if(step<2){projectUI.step(form,step+1);localize(form);return;}
    if(!form.reportValidity())return;
@@ -2214,7 +2196,7 @@ document.addEventListener('submit',async event=>{
    const task=briefingTasks().find(t=>t.id===id);
    if(form.querySelector('.brief-project-picker')){
     data.projectIds=selectedBriefingProjects(form);
-    if(!data.projectIds)throw new Error('请选择至少一个项目或全部项目');
+    if(!data.projectIds)throw new Error('Select at least one project or all projects.');
    }
    const tracking=start||!!task?.schedule||!!f.recurring?.checked;
    const schedule=tracking?{frequency:f.frequency?.value||'daily',time:f.time.value}:null;
@@ -2224,7 +2206,7 @@ document.addEventListener('submit',async event=>{
    await load();$('#modal').close();
    if(rebuild)openBriefing(result.id);
    else openBriefing(id,activeEdition,activeKind,activeDay);
-   if(id)toast('已保存');
+   if(id)toast('Saved');
    return;
   }
   if(form.id==='brief-regenerate'){
@@ -2242,18 +2224,18 @@ document.addEventListener('submit',async event=>{
   }
   if(form.id==='schedule-form'){
    await api('templates/schedule',{...data,id:form.dataset.id,enabled:form.elements.enabled.checked});
-   await load();$('#modal').close();render();toast('模板设置已保存');return;
+   await load();$('#modal').close();render();toast('Template settings saved');return;
   }
   if(form.id==='template-form'){
    const t=await api('templates/save',{...data,id:form.dataset.id||undefined,baseId:form.dataset.base||undefined});
-   await load();render();if(form.dataset.manager==='true')templateManager(t.kind);else $('#modal').close();toast('模板已保存，生成报告时将使用新指令');
+   await load();render();if(form.dataset.manager==='true')templateManager(t.kind);else $('#modal').close();toast('Template saved. The next edition will use the new prompt.');
   }
   if(form.id==='template-delete-form'){
-   await api('templates/delete',{id:form.dataset.id});await load();render();templateManager();toast('模板已删除');
+   await api('templates/delete',{id:form.dataset.id});await load();render();templateManager();toast('Template deleted');
   }
-  if(form.id==='file-import'){const file=new FormData(form).get('file');if(!file?.size||file.size>8_000_000)throw new Error('请选择不超过 8 MB 的文件');const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});await api('import',{name:file.name,base64,title:data.title,publishedAt:data.publishedAt});await load();$('#modal').close();go('inbox');}
+  if(form.id==='file-import'){const file=new FormData(form).get('file');if(!file?.size||file.size>8_000_000)throw new Error('Choose a file up to 8 MB');const base64=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result.split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});await api('import',{name:file.name,base64,title:data.title,publishedAt:data.publishedAt});await load();$('#modal').close();go('inbox');}
   if(form.id==='chat-form')await sendChat();
- });}catch(err){if(error)error.textContent=translateUI(err.message);else toast(err.message);}
+ });}catch(err){if(error)error.textContent=uiMessage(err);else toast(err.message);}
 });
 document.addEventListener('change',async event=>{const t=event.target;try{
  if(t.form?.id==='project-form'){
@@ -2373,7 +2355,7 @@ async function poll(){if(storageInterrupted||polling)return;polling=true;try{
  const readerSummaryChanged=!newsChanged&&refreshSummaryStates(previous);
  const sig=JSON.stringify([db.jobs.map(j=>[j.id,j.status]),(db.briefingTasks||[]).map(t=>[t.id,t.status,briefUI.trackingState(t),t.nextRunAt,t.error])]),reports=db.reports.map(r=>r.id).join();
  for(const j of db.jobs){for(const el of $$('[data-job-id="'+j.id+'"]')){
-  el.textContent=j.kind==='report'?briefingProgress(j):translateUI(j.progress);
+  el.textContent=j.kind==='report'?briefingProgress(j):uiMessage(j.progress,'Working');
   const panel=el.closest('.job-panel');
   if(j.kind==='report'&&panel){
    for(const [selector,html] of [['.brief-coverage',storyCoverage(j.coverage)],['.brief-stages',briefingStages(j)]]){
@@ -2409,17 +2391,17 @@ async function poll(){if(storageInterrupted||polling)return;polling=true;try{
 initLanguage();
 try{
  await load();
- if(!localStorage.getItem('news-desk-ui-language')&&db.preferences.reportLanguage==='中文'){setLanguage('zh');localize();}
+
  chatStorage=new ChatStorage(api,{onFailureChange:updateChatStorageStatus,onBranch(chat,oldId){
   conversations.delete(oldId);conversations.set(chat.id,chat);
   if(chat===activeChat)rememberChatPosition(chat);
  }});
  await migrateChats();
  try{for(const chat of await chatStorage.load())conversations.set(chat.id,chat);}
- catch{toast(chatCopy('无法读取聊天记录，请重试。','Could not load chats. Please try again.'));}
+ catch{toast('Could not load chats. Please try again.');}
  // Migrate a previously configured single model without dropping existing sources or news.
- if((db.storage?.libraryId||'default')==='default'&&!db.profiles.length){let old;try{old=JSON.parse(localStorage.getItem('news-desk-model'));}catch{}if(old?.model&&old?.baseURL){await api('profiles/save',{...old,name:'原有模型连接',isDefault:true,apiKey:sessionStorage.getItem('news-desk-key:'+old.baseURL)||''});await load();}}
+ if((db.storage?.libraryId||'default')==='default'&&!db.profiles.length){let old;try{old=JSON.parse(localStorage.getItem('news-desk-model'));}catch{}if(old?.model&&old?.baseURL){await api('profiles/save',{...old,name:'Existing model connection',isDefault:true,apiKey:sessionStorage.getItem('news-desk-key:'+old.baseURL)||''});await load();}}
  render();void checkModelConnection();await openHash();reopenCreationForm();await reopenReading();setInterval(poll,2500);setInterval(refreshBriefingClock,1000);
-}catch(err){if(!storageInterrupted)$('#app').innerHTML=empty('warning-circle','新闻台暂时无法加载',e(err.message)+'。请确认本机服务正在运行，刷新后重试。');}
+}catch(err){if(!storageInterrupted)$('#app').innerHTML=empty('warning-circle','Newsroom could not load',e(uiMessage(err))+' Check that the local service is running, then reload the page.');}
 
 document.addEventListener('load',event=>{if(event.target.matches?.('.map-story-image')&&event.target.naturalWidth)event.target.hidden=false;},true);
