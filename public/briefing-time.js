@@ -1,6 +1,6 @@
 // The scheduler and its form preview use the same wall clock, including DST changes.
 export function nextBriefingAt({frequency,time,timeZone}, now=new Date()){
-  if(!['daily','weekdays'].includes(frequency)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw new Error('请选择有效的生成时间');
+  if(!['daily','weekdays'].includes(frequency)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))throw new Error('Choose a valid generation time.');
   const format=new Intl.DateTimeFormat('en-GB',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   const partsAt=instant=>Object.fromEntries(format.formatToParts(instant).map(p=>[p.type,p.value]));
   const localDay=p=>p.year+p.month+p.day;
@@ -12,7 +12,7 @@ export function nextBriefingAt({frequency,time,timeZone}, now=new Date()){
     if(frequency==='weekdays'&&['Sat','Sun'].includes(parts.weekday))continue;
     if(parts.hour+':'+parts.minute===time)return new Date(instant).toISOString();
   }
-  throw new Error('无法计算下次生成时间');
+  throw new Error('Could not determine the next generation time.');
 }
 
 

@@ -1,14 +1,16 @@
+import {sourceLabel} from './i18n.js';
 export const escapeHTML=(s='')=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const e=escapeHTML;
 function format(s){return e(s).replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/`([^`]+)`/g,'<code>$1</code>');}
 export function inlineWithCitations(text,citations=[],visible=true,numbered=false){
+  text=text.replaceAll('[引用不可用]', '[Citation unavailable]');
   const known=new Map(citations.map(c=>[Number(c.number),c]));let out='',offset=0;
   for(const m of text.matchAll(/\[(\d+)\]/g)){
     const before=text.slice(offset,m.index),c=known.get(Number(m[1]));
     if(!c){out+=format(before)+(visible?e(m[0]):'');offset=m.index+m[0].length;continue;}
     if(!visible){out+=format(before);offset=m.index+m[0].length;continue;}
     const parts=numbered?['',before,'']:before.match(/^([\s\S]*?)([^。！？\n]*[。！？]?\s*)$/)||['','',before];
-    out+=format(parts[1])+`<a class="evidence-mark" ${numbered?'data-numbered="true"':''} href="/#doc=${encodeURIComponent(c.docId)}&p=${encodeURIComponent(c.paragraphId)}" data-open="${e(c.docId)}" data-paragraph="${e(c.paragraphId)}" aria-label="${e(parts[2].trim()||'引用 '+m[1])}；查看引用 ${m[1]}"><span>${parts[2].trim()?format(parts[2]):'['+m[1]+']'}</span><span class="evidence-popover" role="tooltip"><span class="caption-3" data-ui><span data-content>${e(c.sourceName||'原始材料')}</span> · <span data-ui>引用 ${m[1]}</span></span><strong data-content>${e(c.title)}</strong><span class="quote-text">${e((c.text||'').slice(0,400))}${c.text?.length>400?'…':''}</span><span class="caption-5" data-ui>${c.page?'第 '+e(c.page)+' 页 · ':''}段落 ${e(c.paragraphId)} · 点击定位原文 ↗</span></span></a>`;
+    out+=format(parts[1])+`<a class="evidence-mark" ${numbered?'data-numbered="true"':''} href="/#doc=${encodeURIComponent(c.docId)}&p=${encodeURIComponent(c.paragraphId)}" data-open="${e(c.docId)}" data-paragraph="${e(c.paragraphId)}" aria-label="${e(parts[2].trim()||'Citation '+m[1])} · View citation ${m[1]}"><span>${parts[2].trim()?format(parts[2]):'['+m[1]+']'}</span><span class="evidence-popover" role="tooltip"><span class="caption-3" data-ui><span data-content>${e(sourceLabel(c.sourceName,c.url)||'Source material')}</span> · <span data-ui>Citation ${m[1]}</span></span><strong data-content>${e(c.title)}</strong><span class="quote-text">${e((c.text||'').slice(0,400))}${c.text?.length>400?'…':''}</span><span class="caption-5" data-ui>${c.page?'Page '+e(c.page)+' · ':''}Paragraph ${e(c.paragraphId)} · Open source passage ↗</span></span></a>`;
     offset=m.index+m[0].length;
   }
   return out+format(text.slice(offset));

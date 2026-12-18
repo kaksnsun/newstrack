@@ -1,9 +1,9 @@
 import {escapeHTML as e} from './citations.js';
-import {getLanguage} from './i18n.js';
+import {translateUI,storyCount} from './i18n.js';
 
 export const kindOf=record=>record?.kind==='delta'?'delta':'full';
 export const trackingState=task=>task?.trackingStatus||(task?.schedule&&!task.legacy?'active':'off');
-export const trackingLabel=task=>({active:'持续追踪',paused:'追踪已暂停',ended:'追踪已结束'})[trackingState(task)]||'一次性任务';
+export const trackingLabel=task=>({active:'Ongoing tracking',paused:'Tracking paused',ended:'Tracking ended'})[trackingState(task)]||'One-time';
 
 export function recommendedDelta(templates,fullId){
  const recommended=templates.find(t=>t.id===fullId)?.recommendedDeltaId;
@@ -12,7 +12,7 @@ export function recommendedDelta(templates,fullId){
 }
 
 export function deltaTemplateField(templates,selected){
- return `<label class="field">增量总结模板
+ return `<label class="field">Incremental briefing template
   <span class="brief-delta-choice">
    <select name="deltaTemplateId" required>${templateOptions(templates,'delta',selected)}</select>
    <span class="brief-delta-match" data-content aria-hidden="true" hidden><span></span><b lang="en">Recommend</b></span>
@@ -49,23 +49,23 @@ export function orderedTemplates(templates,kind){
 export function templateOptions(templates,kind,selected,original){
  const available=orderedTemplates(templates,kind);
  const group=(label,items)=>items.length?`<optgroup label="${label}">${items.map(t=>
-  `<option value="${e(t.id)}" ${t.id===selected?'selected':''} ${t.builtIn?'':'data-content'}>${e(t.name)}</option>`).join('')}</optgroup>`:'';
+  `<option value="${e(t.id)}" ${t.id===selected?'selected':''} ${t.builtIn?'':'data-content'}>${e(t.builtIn?t.english||translateUI(t.name):t.name)}</option>`).join('')}</optgroup>`:'';
  // A replay uses its original prompt even if the live template has been edited or deleted.
  const replay=original?.templateId===selected;
- const archived=replay?group('原版模板',[{id:selected,name:original.templateName}]):'';
+ const archived=replay?group('Original template',[{id:selected,name:original.templateSnapshot?.english||translateUI(original.templateName)}]):'';
  const choices=available.filter(t=>!replay||t.id!==selected);
- return archived+group('预设模板',choices.filter(t=>t.builtIn))+group('我的模板',choices.filter(t=>!t.builtIn));
+ return archived+group('Preset templates',choices.filter(t=>t.builtIn))+group('My templates',choices.filter(t=>!t.builtIn));
 }
-const periods=[['1','今天'],['7','近 7 天'],['14','近 14 天'],['30','近 30 天'],['all','全部时间'],['custom','自定义日期']];
+const periods=[['1','Today'],['7','Past 7 days'],['14','Past 14 days'],['30','Last 30 days'],['all','All time'],['custom','Custom dates']];
 export function rangeField(days){
  const value=String(days||7);
- return `<label class="field">材料范围<select name="days">${periods.map(([id,label])=>
+ return `<label class="field">Coverage<select name="days">${periods.map(([id,label])=>
   `<option value="${id}" ${id===value?'selected':''}>${label}</option>`).join('')}</select></label>`;
 }
 export function customDates({days,rangeStart,rangeEnd}={}){
  return `<fieldset class="brief-form-pair" data-custom-range ${days==='custom'?'':'hidden disabled'}>
-  <label class="field">开始日期<input type="date" required name="rangeStart" value="${e(rangeStart||'')}"></label>
-  <label class="field">结束日期<input type="date" required name="rangeEnd" value="${e(rangeEnd||'')}"></label>
+  <label class="field">Start date<input type="date" required name="rangeStart" value="${e(rangeStart||'')}"></label>
+  <label class="field">End date<input type="date" required name="rangeEnd" value="${e(rangeEnd||'')}"></label>
  </fieldset>`;
 }
 export function updateRange(form){
@@ -108,31 +108,30 @@ export function historyView(reports,{edition='',kind='full',date='',task}={},bus
 export function dayPicker({days,dates,day,runningDay,retryDay}){
  const attempt=runningDay||retryDay;
  if(!days.length&&!attempt)return '';
- const en=getLanguage()==='en';
  const rows=days.map(date=>{
   const latest=dates.get(date)[0];
   const count=latest.documentCount||0;
-  const label=en?(count===1?'1 story':count+' stories'):count+' 篇';
+  const label=storyCount(count);
   return `<option value="${e(date)}" ${date===day?'selected':''}>${e(date)} · ${label}</option>`;
  });
- if(attempt&&!dates.has(attempt))rows.unshift(`<option ${attempt===day?'selected':''} value="${e(attempt)}">${e(attempt)}${retryDay?(en?' · Retry':' · 待重试'):''}</option>`);
- return `<select id="brief-day" aria-label="增量日期">${rows.join('')}</select>`;
+ if(attempt&&!dates.has(attempt))rows.unshift(`<option ${attempt===day?'selected':''} value="${e(attempt)}">${e(attempt)}${retryDay?' · Retry':''}</option>`);
+ return `<select id="brief-day" aria-label="Update date">${rows.join('')}</select>`;
 }
 
-const comparisonTitles={new:'新增事实',known:'已有结论',supplement:'补充信息',correction:'信息更正'};
+const comparisonTitles={new:'New fact',known:'Previously reported',supplement:'Additional detail',correction:'Correction'};
 export function historicalComparisons(report,editions){
  const ids=new Map(editions.map(r=>[r.id,r]));
  const items=report.comparisons?.filter(item=>Object.hasOwn(comparisonTitles,item.type)&&item.text);
  if(!items?.length)return '';
  const rows=items.map(item=>{
   const previous=ids.get(item.previousReportId);
-  const link=previous&&previous.id!==report.id?`<button type="button" class="text-btn" data-briefing-open="${e(report.taskId)}" data-edition="${e(previous.id)}"><span>查看此前总结</span> · ${e(previous.date)}</button>`:'';
+  const link=previous&&previous.id!==report.id?`<button type="button" class="text-btn" data-briefing-open="${e(report.taskId)}" data-edition="${e(previous.id)}"><span>View previous briefing</span> · ${e(previous.date)}</button>`:'';
   const evidence=(docId,paragraphId,label)=>docId?`<button type="button" class="text-btn" data-open="${e(docId)}" data-paragraph="${e(paragraphId||'')}">${label}</button>`:'';
-  return `<li><div><strong>${item.disputed?'说法待核实':comparisonTitles[item.type]}</strong>
-   ${item.firstSeen?`<small><span>首次记录</span> ${e(String(item.firstSeen).slice(0,10))}</small>`:''}${link}
-   ${evidence(item.previousDocId,item.previousParagraphId,'此前原文')}${evidence(item.docId,item.paragraphId,'当日原文')}</div>
-   ${item.previousText&&item.previousText!==item.text?`<p class="muted"><span>此前</span> · <span data-content>${e(item.previousText)}</span></p>`:''}
+  return `<li><div><strong>${item.disputed?'Disputed claim':comparisonTitles[item.type]}</strong>
+   ${item.firstSeen?`<small><span>First reported</span> ${e(String(item.firstSeen).slice(0,10))}</small>`:''}${link}
+   ${evidence(item.previousDocId,item.previousParagraphId,'Previous source')}${evidence(item.docId,item.paragraphId,'Current source')}</div>
+   ${item.previousText&&item.previousText!==item.text?`<p class="muted"><span>Previously</span> · <span data-content>${e(item.previousText)}</span></p>`:''}
    <p data-content>${e(item.text)}</p></li>`;
  }).join('');
- return `<details class="brief-comparisons"><summary><span>历史对照</span> · ${items.length}</summary><ul>${rows}</ul></details>`;
+ return `<details class="brief-comparisons"><summary><span>Compare with earlier briefings</span> · ${items.length}</summary><ul>${rows}</ul></details>`;
 }
