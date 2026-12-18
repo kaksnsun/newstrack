@@ -11,7 +11,7 @@ npm ci
 npm start
 ```
 
-Open [Newstrack](http://127.0.0.1:3220/). The server listens on the loopback interface only. Set `PORT` to change the default port. The interface supports English and Chinese.
+Open [Newstrack](http://127.0.0.1:3220/). The server listens on the loopback interface only. Set `PORT` to change the default port. The interface uses English.
 
 ## Connect models
 

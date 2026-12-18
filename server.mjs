@@ -255,7 +255,7 @@ export async function createApp({dir=process.env.NEWS_DESK_DATA||join(root,'data
               if(new Set(evidence.map(p=>p.docId)).size!==wanted.size)throw new Error('Some selected stories have no readable passages yet.');
             }else evidence=retrieve(desk.db.documents,searchQuery,selectedFilters);
           }
-          if(!evidence.length)return json(200,{text:'当前检索范围内没有找到支持该问题的材料。请调整时间、来源或关键词，或先添加新闻来源。',citations:[],warning:'',evidenceCount:0});
+          if(!evidence.length)return json(200,{text:'No matching evidence found. Adjust the date range, sources or keywords, or add a news source.',citations:[],warning:'',evidenceCount:0});
           const context=evidence.map(e=>`[${e.number}] 标题：${e.title}\n来源：${e.sourceName}；报道/归档日期：${e.date}；位置：${e.page?'第 '+e.page+' 页，':''}${e.paragraphId}\n${e.text}`).join('\n\n');
           const editionContext=edition?.text?'所选简报（只作提问背景，根据下方资料重新引用）：\n'+edition.text.slice(0,6000)+'\n\n':'';
           const answer=await researchStep(path==='/api/summary'?'生成摘要':'回答问题',input.config,[{role:'system',content:system},...history,{role:'user',content:`${editionContext}资料证据：\n${context}\n\n任务：${path==='/api/summary'?'用三条要点总结这篇新闻，每条均附引用。':String(input.query).slice(0,8000)}`}],raw=>{const checked=citeAnswer(raw,evidence);return checked.citations.length&&!checked.warning;});
@@ -268,11 +268,11 @@ export async function createApp({dir=process.env.NEWS_DESK_DATA||join(root,'data
         }
         if(path==='/api/demo'){
           if(desk.db.sources.some(s=>s.isDemo))return json(200,{ok:true});
-          const source=await desk.addSource({type:'file',name:'产品使用示例'});source.isDemo=true;
+          const source=await desk.addSource({type:'file',name:'Newstrack demo'});source.isDemo=true;
           const examples=[
-            ['从订阅到资料库：建立你的新闻来源','RSS 适合持续跟踪媒体和机构更新。在“新闻来源”添加订阅地址后，新闻台会定时读取订阅内容，并保留条目的原始数据。\n\n网页链接会提取可读正文并保留采集时的 HTML。TXT、Markdown 和文字型 PDF 可以直接导入本地资料库。\n\n每条资料都记录采集时间。来源没有发布时间时，界面使用采集日期归档，并明确标记。'],
-            ['一条引用，回到证据发生的位置','打开新闻详情后，每个正文段落都有固定编号。点击段落旁的引用按钮，可以定位到同一存档版本的对应段落。\n\n网页和 RSS 的引用定位到段落；PDF 的引用同时记录原文件页码。所有原始文件都可以下载复查。\n\n本条内容是产品使用示例，不是真实新闻，也不是模型生成的研究结论。'],
-            ['让本地模型成为你的新闻研究助理','在模型设置中填写 OpenAI-compatible 接口地址和模型名称。模型需支持 Chat Completions，可选填写 API key。\n\n在新闻研究页输入专题、比较或时间线指令。新闻台先检索本地资料，再将相关段落交给你指定的模型，回答中的引用可点击核查。\n\n模型尚未连接时，仍可阅读、检索和保存资料。新闻研究需要一个正在运行的模型服务。']
+            ['Build a news library','Follow updates from publishers and organizations with RSS feeds. Each collection saves the original feed entries.\n\nFor web articles, Newstrack extracts readable text and keeps the original HTML. You can also import text, Markdown and searchable PDF files.\n\nEach story records when it was collected. If the publication date is missing, the inbox groups the story by its collection date.'],
+            ['Check a citation against the original','Each paragraph has a stable identifier. Select a citation to open the exact passage in the archived version of the story.\n\nCitations point to a paragraph for web and RSS stories. For PDFs, they also include the original page number. Download the original file to check the source.\n\nThis is an example for learning how to use Newstrack.'],
+            ['Research stories with a local model','In Settings, enter the URL of an OpenAI-compatible service and select a model that supports Chat Completions. Add an API key if required.\n\nAsk a question, compare accounts or request a timeline in Chat. Newstrack searches your library and sends the relevant passages to your selected model. Follow citations to check the answer.\n\nYou can still read, search and save stories without a model connection.']
           ];
           for(const [title,text]of examples){await desk.addDocument({sourceId:source.id,title,text,raw:Buffer.from(text),originalName:title+'.txt',kind:'file',isDemo:true});}await desk.persist();return json(200,{ok:true});
         }
